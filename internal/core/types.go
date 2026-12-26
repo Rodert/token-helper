@@ -1,0 +1,108 @@
+// Package core 实现 token-helper 的全部核心逻辑：工具探测、配置合并写入、
+// 备份恢复、节点测速、模型拉取与连通性测试。与 UI 框架无关，可独立测试。
+package core
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// ToolID 标识一个受支持的 AI 工具。
+type ToolID string
+
+const (
+	ToolClaude    ToolID = "claude-code"
+	ToolCodex     ToolID = "codex"
+	ToolWorkBuddy ToolID = "workbuddy"
+	ToolGemini    ToolID = "gemini-cli"
+	ToolOpenCode  ToolID = "opencode"
+	ToolCursor    ToolID = "cursor"
+)
+
+// Node 是一个 API 节点（预置或自定义）。
+type Node struct {
+	Name    string `json:"name"`
+	BaseURL string `json:"baseUrl"`
+	Custom  bool   `json:"custom"`
+}
+
+// BuiltinNodes 是内置预置节点：默认接用户自己的 API。
+var BuiltinNodes = []Node{
+	{Name: "推荐节点", BaseURL: "https://ai.chongplus.plus"},
+	{Name: "备用节点", BaseURL: "https://api.chongplus.plus"},
+}
+
+// RemoteNodesURL 是远程节点列表地址。为空表示未启用远程下发，
+// 使用内置列表；可通过设置或环境变量 TOKEN_HELPER_NODES_URL 配置。
+// 拉取失败时一律回退内置列表，不影响使用。
+var RemoteNodesURL = ""
+
+// ToolStatus 描述一个工具的探测结果与当前配置摘要（不含明文 Key）。
+type ToolStatus struct {
+	ID           ToolID `json:"id"`
+	Name         string `json:"name"`
+	Installed    bool   `json:"installed"`
+	ConfigPath   string `json:"configPath"`
+	Configured   bool   `json:"configured"`   // 是否已写入 token-helper 托管配置
+	CurrentBase  string `json:"currentBase"`  // 当前配置中的 API 地址（无则空）
+	CurrentModel string `json:"currentModel"` // 当前配置中的模型（无则空）
+	HasKey       bool   `json:"hasKey"`       // 当前配置中是否存在 Key（不回传明文）
+	CanApply     bool   `json:"canApply"`     // 第一版是否支持一键配置
+	Note         string `json:"note"`         // 引导说明（如 Cursor）
+	HasBackup    bool   `json:"hasBackup"`    // 是否有可恢复的备份
+}
+
+// ApplyRequest 是一次一键配置的输入。
+type ApplyRequest struct {
+	Tool    ToolID `json:"tool"`
+	BaseURL string `json:"baseUrl"`
+	APIKey  string `json:"apiKey"`
+	Model   string `json:"model"`
+}
+
+// ApplyResult 是一次配置/恢复的结果。
+type ApplyResult struct {
+	Tool       ToolID `json:"tool"`
+	ConfigPath string `json:"configPath"`
+	BackupPath string `json:"backupPath,omitempty"`
+	Message    string `json:"message"`
+}
+
+// Engine 持有核心逻辑所需的目录，可注入以便测试。
+type Engine struct {
+	HomeDir string // 用户主目录
+	AppDir  string // ~/.token-helper
+}
+
+// NewEngine 按真实用户主目录构造 Engine。
+func NewEngine() (*Engine, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper")}, nil
+}
+
+// BackupDir 返回备份根目录。
+func (e *Engine) BackupDir() string { return filepath.Join(e.AppDir, "backups") }
+
+// NormalizeBase 去掉 Base URL 末尾斜杠，并去掉末尾的 /v1（内部统一以根地址存储，
+// 需要 /v1 的工具在写入时自行拼接）。
+func NormalizeBase(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimRight(s, "/")
+	if strings.HasSuffix(s, "/v1") {
+		s = strings.TrimSuffix(s, "/v1")
+		s = strings.TrimRight(s, "/")
+	}
+	return s
+}
+
+// MaskKey 只用于判断是否存在，永不回传明文。
+func MaskKey(k string) string {
+	if strings.TrimSpace(k) == "" {
+		return ""
+	}
+	return "已配置"
+}
