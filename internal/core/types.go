@@ -44,8 +44,13 @@ var BuiltinNodes = []Node{
 // 拉取失败/校验不通过时一律回退内置列表，不影响使用。
 var RemoteNodesURL = "https://raw.githubusercontent.com/Rodert/token-helper/main/nodes.json"
 
-// Version 是当前应用版本（更新检查与之比较）。
-const Version = "0.3.0"
+// BaseVersion 是下一个正式版的基础版本号；正式版发布后升到再下一个小版本。
+const BaseVersion = "0.3.1"
+
+// Version 是当前应用版本（界面左上角、--version、更新检查共用）。
+// dev 打包由 scripts/package.sh 构建时注入 "0.3.1-dev.<CI run number>"，
+// 每次打包可区分；tag 正式版注入 tag 版本（如 0.3.1）；本地构建为 dev 后缀。
+var Version = BaseVersion + "-dev"
 
 // ToolStatus 描述一个工具的探测结果与当前配置摘要（不含明文 Key）。
 type ToolStatus struct {

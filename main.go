@@ -3,6 +3,7 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -10,12 +11,20 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+
+	"github.com/Rodert/token-helper/internal/core"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
 func main() {
+	for _, arg := range os.Args[1:] {
+		if arg == "--version" || arg == "-version" || arg == "version" {
+			fmt.Println("token-helper v" + core.Version)
+			return
+		}
+	}
 	app := NewApp()
 	for _, arg := range os.Args[1:] {
 		if strings.HasPrefix(arg, "token-helper://") {
