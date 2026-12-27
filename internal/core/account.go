@@ -17,7 +17,9 @@ import (
 // 账号登录（New API 风格接口，用户平台 ai.chongplus.plus）：
 //   POST /api/user/login        {username,password} → data{id,username,quota,used_quota} + 会话 Cookie
 //   GET  /api/user/self         → 当前用户信息/余额
-//   GET  /api/status            → quota_per_unit（额度换算，默认 500000=$1）
+//   GET  /api/status            → quota_per_unit + quota_display_type/币种（余额与累计已用换算）
+ //   GET  /api/user/self/groups  → 当前用户可用分组（含倍率/描述）
+ //   PUT  /api/token/            → 更新令牌（切换分组，须带完整字段）
 //   GET  /api/token/?p=0&size=100 → 令牌列表（key 可能脱敏）
 //   POST /api/token/:id/key     → 取令牌明文 Key（新版）
 //   POST /api/token/            → 创建令牌
@@ -31,7 +33,19 @@ type AccountInfo struct {
 	Quota        int64   `json:"quota"`
 	UsedQuota    int64   `json:"usedQuota"`
 	QuotaPerUnit int64   `json:"quotaPerUnit"`
-	BalanceUSD   float64 `json:"balanceUsd"`
+	BalanceUSD   float64 `json:"balanceUsd"` // 兼容旧字段，数值=Balance
+	Balance      float64 `json:"balance"`
+	Used         float64 `json:"used"`
+	// CurrencySymbol/DisplayType 按平台 /api/status 适配：人民币平台显示 ¥，不误标 $。
+	CurrencySymbol string `json:"currencySymbol"`
+	DisplayType    string `json:"displayType"`
+}
+
+// GroupInfo 是账号可用分组（Codex 等多分组场景切换用）。
+type GroupInfo struct {
+	Name        string  `json:"name"`
+	Ratio       float64 `json:"ratio"`
+	Description string  `json:"description"`
 }
 
 // TokenInfo 是平台令牌摘要（Key 脱敏展示，明文单独取）。
@@ -151,7 +165,10 @@ func (e *Engine) Login(ctx context.Context, platform, username, password string)
 	info, err := c.self(ctx)
 	if err != nil {
 		// self 失败时用登录返回数据兜底。
-		info = &AccountInfo{UserID: data.ID, Username: data.Username, Quota: data.Quota, UsedQuota: data.UsedQuota}
+		info = &AccountInfo{UserID: data.ID, Username: data.Username, Quota: data.Quota, UsedQuota: data.UsedQuota, QuotaPerUnit: 500000, CurrencySymbol: "$", DisplayType: "USD"}
+		info.Balance = float64(info.Quota) / 500000
+		info.Used = float64(info.UsedQuota) / 500000
+		info.BalanceUSD = info.Balance
 	}
 	if info.Username == "" {
 		info.Username = username
@@ -186,16 +203,56 @@ func (c *AccountClient) self(ctx context.Context) (*AccountInfo, error) {
 	if data.ID > 0 {
 		c.userID = data.ID
 	}
-	info := &AccountInfo{UserID: data.ID, Username: data.Username, Quota: data.Quota, UsedQuota: data.UsedQuota, QuotaPerUnit: 500000}
+	info := &AccountInfo{UserID: data.ID, Username: data.Username, Quota: data.Quota, UsedQuota: data.UsedQuota, QuotaPerUnit: 500000, CurrencySymbol: "$", DisplayType: "USD"}
 	if env2, _, err := c.do(ctx, http.MethodGet, "/api/status", nil); err == nil && env2.Success {
 		var st struct {
-			QuotaPerUnit int64 `json:"quota_per_unit"`
+			QuotaPerUnit             int64   `json:"quota_per_unit"`
+			QuotaDisplayType         string  `json:"quota_display_type"`
+			CustomCurrencySymbol     string  `json:"custom_currency_symbol"`
+			CustomCurrencyExchange   float64 `json:"custom_currency_exchange_rate"`
+			USDExchangeRate          float64 `json:"usd_exchange_rate"`
+			Currency                 string  `json:"currency"`
 		}
-		if json.Unmarshal(env2.Data, &st) == nil && st.QuotaPerUnit > 0 {
-			info.QuotaPerUnit = st.QuotaPerUnit
+		if json.Unmarshal(env2.Data, &st) == nil {
+			if st.QuotaPerUnit > 0 {
+				info.QuotaPerUnit = st.QuotaPerUnit
+			}
+			rate := 1.0
+			switch strings.ToUpper(st.QuotaDisplayType) {
+			case "CNY", "RMB":
+				info.DisplayType, info.CurrencySymbol = "CNY", "¥"
+				if st.USDExchangeRate > 0 {
+					rate = st.USDExchangeRate
+				}
+			case "CUSTOM":
+				info.DisplayType = "CUSTOM"
+				if st.CustomCurrencySymbol != "" {
+					info.CurrencySymbol = st.CustomCurrencySymbol
+				}
+				if st.CustomCurrencyExchange > 0 {
+					rate = st.CustomCurrencyExchange
+				}
+			case "TOKENS":
+				info.DisplayType, info.CurrencySymbol = "TOKENS", ""
+			default:
+				if strings.EqualFold(st.Currency, "CNY") || strings.EqualFold(st.Currency, "RMB") {
+					info.DisplayType, info.CurrencySymbol = "CNY", "¥"
+					if st.USDExchangeRate > 0 {
+						rate = st.USDExchangeRate
+					}
+				}
+			}
+			info.Balance = float64(info.Quota) / float64(info.QuotaPerUnit) * rate
+			info.Used = float64(info.UsedQuota) / float64(info.QuotaPerUnit) * rate
 		}
 	}
-	info.BalanceUSD = float64(info.Quota) / float64(info.QuotaPerUnit)
+	if info.Balance == 0 && info.Quota != 0 {
+		info.Balance = float64(info.Quota) / float64(info.QuotaPerUnit)
+	}
+	if info.Used == 0 && info.UsedQuota != 0 {
+		info.Used = float64(info.UsedQuota) / float64(info.QuotaPerUnit)
+	}
+	info.BalanceUSD = info.Balance
 	return info, nil
 }
 
@@ -354,6 +411,11 @@ func (e *Engine) FetchTokenKey(ctx context.Context, tokenID int64) (string, erro
 
 // CreateToken 创建一个不限额令牌并返回其明文 Key。
 func (e *Engine) CreateToken(ctx context.Context, name string) (string, error) {
+	return e.CreateTokenInGroup(ctx, name, "")
+}
+
+// CreateTokenInGroup 在指定分组创建不限额令牌并返回明文 Key（group 空=默认分组）。
+func (e *Engine) CreateTokenInGroup(ctx context.Context, name, group string) (string, error) {
 	c, err := e.accountClient()
 	if err != nil {
 		return "", err
@@ -364,7 +426,7 @@ func (e *Engine) CreateToken(ctx context.Context, name string) (string, error) {
 	env, _, err := c.do(ctx, http.MethodPost, "/api/token/", map[string]any{
 		"name": name, "remain_quota": 0, "expired_time": -1,
 		"unlimited_quota": true, "model_limits_enabled": false,
-		"model_limits": "", "allow_ips": "", "group": "",
+		"model_limits": "", "allow_ips": "", "group": group,
 	})
 	if err != nil {
 		return "", err
@@ -387,4 +449,111 @@ func (e *Engine) CreateToken(ctx context.Context, name string) (string, error) {
 		return "", fmt.Errorf("令牌已创建但未在列表中找到，请在网页查看")
 	}
 	return e.FetchTokenKey(ctx, best.ID)
+}
+
+// ListGroups 拉取当前用户可用分组。data 可能是 map{分组名:{ratio,desc}}
+// 或数组 [{name/group,ratio,description}]，两种都适配；失败返回空列表不阻塞登录。
+func (e *Engine) ListGroups(ctx context.Context) ([]GroupInfo, error) {
+	c, err := e.accountClient()
+	if err != nil {
+		return nil, err
+	}
+	env, _, err := c.do(ctx, http.MethodGet, "/api/user/self/groups", nil)
+	if err != nil {
+		return nil, err
+	}
+	if !env.Success {
+		return nil, fmt.Errorf("获取分组失败: %s", env.Message)
+	}
+	var asMap map[string]struct {
+		Ratio float64 `json:"ratio"`
+		Desc  string  `json:"desc"`
+	}
+	if json.Unmarshal(env.Data, &asMap) == nil && len(asMap) > 0 {
+		out := make([]GroupInfo, 0, len(asMap))
+		for name, g := range asMap {
+			out = append(out, GroupInfo{Name: name, Ratio: g.Ratio, Description: g.Desc})
+		}
+		sortGroups(out)
+		return out, nil
+	}
+	var asList []struct {
+		Name        string  `json:"name"`
+		Group       string  `json:"group"`
+		Ratio       float64 `json:"ratio"`
+		Desc        string  `json:"desc"`
+		Description string  `json:"description"`
+	}
+	_ = json.Unmarshal(env.Data, &asList)
+	out := make([]GroupInfo, 0, len(asList))
+	for _, g := range asList {
+		name := g.Name
+		if name == "" {
+			name = g.Group
+		}
+		desc := g.Description
+		if desc == "" {
+			desc = g.Desc
+		}
+		if name != "" {
+			out = append(out, GroupInfo{Name: name, Ratio: g.Ratio, Description: desc})
+		}
+	}
+	sortGroups(out)
+	return out, nil
+}
+
+func sortGroups(gs []GroupInfo) {
+	for i := 1; i < len(gs); i++ {
+		for j := i; j > 0 && gs[j].Name < gs[j-1].Name; j-- {
+			gs[j], gs[j-1] = gs[j-1], gs[j]
+		}
+	}
+}
+
+// SwitchTokenGroup 把令牌切换到指定分组。PUT /api/token/ 非局部更新，
+// 先读令牌详情保留原有限制字段，只改 group；详情不可得时用列表字段兜底。
+func (e *Engine) SwitchTokenGroup(ctx context.Context, tokenID int64, group string) error {
+	c, err := e.accountClient()
+	if err != nil {
+		return err
+	}
+	payload := map[string]any{}
+	if env, _, err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/token/%d", tokenID), nil); err == nil && env.Success {
+		_ = json.Unmarshal(env.Data, &payload)
+	}
+	if len(payload) == 0 {
+		tokens, err := e.ListTokens(ctx)
+		if err != nil {
+			return err
+		}
+		for _, t := range tokens {
+			if t.ID == tokenID {
+				payload = map[string]any{
+					"id": t.ID, "name": t.Name, "status": t.Status,
+					"remain_quota": t.RemainQuota, "unlimited_quota": t.UnlimitedQuota,
+					"expired_time": -1, "model_limits_enabled": false,
+					"model_limits": "", "allow_ips": "",
+				}
+			}
+		}
+	}
+	if len(payload) == 0 {
+		return fmt.Errorf("未找到该令牌，请刷新令牌列表")
+	}
+	delete(payload, "key")
+	payload["id"] = tokenID
+	payload["group"] = group
+	env, _, err := c.do(ctx, http.MethodPut, "/api/token/", payload)
+	if err != nil {
+		return err
+	}
+	if !env.Success {
+		msg := env.Message
+		if msg == "" {
+			msg = "平台拒绝切换"
+		}
+		return fmt.Errorf("切换分组失败: %s", msg)
+	}
+	return nil
 }

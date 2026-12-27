@@ -272,9 +272,27 @@ func mockNewAPI(t *testing.T) *httptest.Server {
 		fmt.Fprint(w, `{"success":true,"data":{"id":7,"username":"alice","quota":1000000,"used_quota":500000}}`)
 	})
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"success":true,"data":{"quota_per_unit":500000}}`)
+		// 人民币平台：quota_display_type=CNY，汇率 7 → 余额 ¥14、累计 ¥7
+		fmt.Fprint(w, `{"success":true,"data":{"quota_per_unit":500000,"quota_display_type":"CNY","usd_exchange_rate":7}}`)
+	})
+	mux.HandleFunc("/api/user/self/groups", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"success":true,"data":{"codex-pro":{"ratio":1.5,"desc":"Codex 高速"},"default":{"ratio":1,"desc":"默认"}}}`)
 	})
 	mux.HandleFunc("/api/token/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && r.URL.Path == "/api/token/" {
+			var in map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			if in["group"] != "codex-pro" || in["model_limits"] != "gpt-5.6-sol" {
+				fmt.Fprint(w, `{"success":false,"message":"字段丢失"}`)
+				return
+			}
+			fmt.Fprint(w, `{"success":true,"message":""}`)
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/api/token/3" {
+			fmt.Fprint(w, `{"success":true,"data":{"id":3,"name":"token-helper","status":1,"group":"default","unlimited_quota":true,"remain_quota":0,"expired_time":-1,"model_limits_enabled":true,"model_limits":"gpt-5.6-sol","allow_ips":""}}`)
+			return
+		}
 		if r.Method == http.MethodPost && r.URL.Path == "/api/token/" {
 			fmt.Fprint(w, `{"success":true,"message":""}`)
 			return
@@ -293,8 +311,15 @@ func TestAccountLoginTokensCreateMock(t *testing.T) {
 	defer srv.Close()
 	e := testEngine(t)
 	info, err := e.Login(context.Background(), srv.URL, "alice", "pw")
-	if err != nil || info.Username != "alice" || info.BalanceUSD != 2 {
-		t.Fatalf("登录/余额异常: %+v %v", info, err)
+	if err != nil || info.Username != "alice" || info.Balance != 14 || info.Used != 7 || info.CurrencySymbol != "¥" {
+		t.Fatalf("登录/余额/累计换算异常: %+v %v", info, err)
+	}
+	groups, err := e.ListGroups(context.Background())
+	if err != nil || len(groups) != 2 || groups[0].Name != "codex-pro" || groups[0].Ratio != 1.5 {
+		t.Fatalf("分组列表异常: %+v %v", groups, err)
+	}
+	if err := e.SwitchTokenGroup(context.Background(), 3, "codex-pro"); err != nil {
+		t.Fatalf("切换分组失败（应保留原有限制字段）: %v", err)
 	}
 	// 会话已存密钥存储，新 Engine 可恢复
 	e2 := &Engine{HomeDir: e.HomeDir, AppDir: e.AppDir, DisableKeyring: true}

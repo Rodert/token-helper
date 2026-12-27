@@ -11,7 +11,8 @@ export interface TestResult { ok: boolean; status: number; ttftMs: number; proto
 export interface ApplyResult { tool: string; configPath: string; backupPath?: string; message: string }
 export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; username?: string; keepBridgeOnClose: boolean; secretBackend?: string; secretWarning?: string }
 export interface BridgeStatus { running: boolean; port: number; baseUrl: string; upstream: string; model: string; token: string; message: string }
-export interface AccountInfo { userId: number; username: string; quota: number; usedQuota: number; quotaPerUnit: number; balanceUsd: number }
+export interface AccountInfo { userId: number; username: string; quota: number; usedQuota: number; quotaPerUnit: number; balanceUsd: number; balance: number; used: number; currencySymbol: string; displayType: string }
+export interface GroupInfo { name: string; ratio: number; description: string }
 export interface TokenInfo { id: number; name: string; status: number; group: string; unlimitedQuota: boolean; remainQuota: number; keyMasked: string }
 export interface UpdateInfo { current: string; latest: string; hasUpdate: boolean; url: string; message: string }
 export interface ExchangeResult { apiKey: string; baseUrl: string; model?: string }
@@ -68,6 +69,9 @@ export const api = {
   listTokens: () => call<TokenInfo[]>("ListTokens", () => []),
   fetchTokenKey: (id: number) => call<string>("FetchTokenKey", () => { throw new Error("预览模式"); }, id),
   createToken: (name: string) => call<string>("CreateToken", () => { throw new Error("预览模式"); }, name),
+  listGroups: () => call<GroupInfo[]>("ListGroups", () => []),
+  switchTokenGroup: (id: number, group: string) => call<void>("SwitchTokenGroup", () => { throw new Error("预览模式"); }, id, group),
+  createTokenInGroup: (name: string, group: string) => call<string>("CreateTokenInGroup", () => { throw new Error("预览模式"); }, name, group),
   handleDeeplink: (raw: string) => call<ExchangeResult>("HandleDeeplink", () => { throw new Error("预览模式"); }, raw),
   checkUpdate: () => call<UpdateInfo>("CheckUpdate", () => ({ current: "0.2.0", latest: "", hasUpdate: false, url: "https://github.com/Rodert/token-helper/releases", message: "预览模式" })),
   getVersion: () => call<string>("GetVersion", () => "0.2.0"),

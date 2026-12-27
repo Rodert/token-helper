@@ -2,7 +2,7 @@
 // Grok Build (formerly Cursor) connects directly to the public node; the
 // local bridge is kept as an experimental fallback only.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, AccountInfo, BridgeStatus, NodeInfo, PingResult, TestResult, TokenInfo, ToolStatus, UpdateInfo } from "./api";
+import { api, AccountInfo, BridgeStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, ToolStatus, UpdateInfo } from "./api";
 
 interface LogLine { time: string; text: string; ok: boolean }
 
@@ -51,6 +51,8 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [tokens, setTokens] = useState<TokenInfo[]>([]);
+  const [groups, setGroups] = useState<GroupInfo[]>([]);
+  const [selectedToken, setSelectedToken] = useState(0);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [version, setVersion] = useState("");
   const [tests, setTests] = useState<Record<string, TestResult>>({});
@@ -93,7 +95,11 @@ export default function App() {
       if (s.secretWarning) setSecretWarning(s.secretWarning);
       setVersion(await api.getVersion().catch(() => ""));
       setBridge(await api.bridgeStatus().catch(() => null));
-      api.accountSelf().then(setAccount).catch(() => undefined);
+      api.accountSelf().then(async (info) => {
+        setAccount(info);
+        setTokens(await api.listTokens().catch(() => []));
+        setGroups(await api.listGroups().catch(() => []));
+      }).catch(() => undefined);
       const rt = (window as unknown as { runtime?: { EventsOn?: (n: string, cb: (raw: string) => void) => void } }).runtime;
       rt?.EventsOn?.("deeplink", (raw: string) => {
         api.handleDeeplink(raw).then((r) => {
@@ -145,6 +151,13 @@ export default function App() {
     }
   });
 
+  const fetchModelsWith = async (key: string) => {
+    const list = await api.fetchModels(effectiveBase, key);
+    setModels(list);
+    if (list.length > 0) setModel((m) => (list.includes(m) ? m : list[0]));
+    log(`拉取到 ${list.length} 个模型`);
+  };
+
   const fetchModels = () => run("models", async () => {
     if (!apiKey.trim()) { log("请先填写 API Key", false); return; }
     const list = await api.fetchModels(effectiveBase, apiKey.trim());
@@ -182,23 +195,58 @@ export default function App() {
     log(`实验 Bridge 已启动：${st.baseUrl}（桌面版 Grok Build 可能连不上，见说明）`);
   });
 
+  const money = (v: number) => account?.displayType === "TOKENS"
+    ? `${Math.round(v * (account.quotaPerUnit || 500000)).toLocaleString()} 额度`
+    : `${account?.currencySymbol || "$"}${v.toFixed(2)}`;
+
   const doLogin = () => run("login", async () => {
     const info = await api.login(platform.trim(), username.trim(), password);
     setAccount(info); setPassword("");
-    setTokens(await api.listTokens().catch(() => []));
-    log(`登录成功：${info.username}，余额约 $${info.balanceUsd.toFixed(2)}`);
+    const [ts, gs] = await Promise.all([
+      api.listTokens().catch(() => [] as TokenInfo[]),
+      api.listGroups().catch(() => [] as GroupInfo[]),
+    ]);
+    setTokens(ts); setGroups(gs);
+    const sym = info.currencySymbol || "$";
+    log(`登录成功：${info.username}，余额 ${sym}${info.balance.toFixed(2)}，累计已用 ${sym}${info.used.toFixed(2)}`);
+    const first = ts.find((t) => t.status === 1);
+    if (first) {
+      const key = await api.fetchTokenKey(first.id).catch(() => "");
+      if (key) {
+        setApiKey(key); setSelectedToken(first.id);
+        log(`已自动填入令牌「${first.name}」（分组 ${first.group || "默认"}）的 Key`);
+        await fetchModelsWith(key).catch(() => undefined);
+        scrollTo("tools");
+      }
+    }
   });
 
   const useToken = (t: TokenInfo) => run("token-" + t.id, async () => {
-    setApiKey(await api.fetchTokenKey(t.id));
-    log(`已填入令牌「${t.name}」的 Key，去「工具」点一键配置即可`);
+    const key = await api.fetchTokenKey(t.id);
+    setApiKey(key); setSelectedToken(t.id);
+    log(`已填入令牌「${t.name}」（分组 ${t.group || "默认"}）的 Key`);
+    await fetchModelsWith(key).catch(() => undefined);
     scrollTo("tools");
   });
 
+  const switchGroup = (t: TokenInfo, group: string) => run("group-" + t.id, async () => {
+    if (group === t.group) return;
+    await api.switchTokenGroup(t.id, group);
+    setTokens(await api.listTokens().catch(() => tokens));
+    log(`令牌「${t.name}」已切换到分组「${group || "默认"}」，模型列表已刷新；已配置的工具请重新点一键配置`);
+    if (selectedToken === t.id && apiKey.trim()) {
+      await fetchModelsWith(apiKey.trim()).catch(() => undefined);
+    }
+  });
+
   const newToken = () => run("new-token", async () => {
-    setApiKey(await api.createToken("token-helper"));
+    const key = await api.createToken("token-helper");
+    setApiKey(key);
     setTokens(await api.listTokens().catch(() => []));
-    log("已创建新令牌并填入 Key");
+    setGroups(await api.listGroups().catch(() => groups));
+    log("已创建新令牌并填入 Key，可在令牌行切换分组");
+    await fetchModelsWith(key).catch(() => undefined);
+    scrollTo("tools");
   });
 
   const toolCard = (t: ToolStatus) => {
@@ -405,16 +453,20 @@ export default function App() {
           </section>
 
           <section id="account">
-            <div className="section-head"><h2>账号</h2><p>可选，登录后自动拿 Key 与余额</p></div>
+            <div className="section-head"><h2>账号</h2><p>登录后自动拿 Key、看余额与累计已用、切换分组</p></div>
             <div className="panel">
               {account ? (
                 <>
                   <div className="row">
                     <b>{account.username}</b>
-                    <span className="badge ok">余额约 ${account.balanceUsd.toFixed(2)}</span>
-                    <span className="meta">额度 {account.quota}</span>
+                    <span className="badge ok">余额 {money(account.balance)}</span>
+                    <span className="badge">累计已用 {money(account.used)}</span>
                     <span className="spacer" style={{ flex: 1 }} />
-                    <button className="btn small" onClick={() => run("tokens", async () => setTokens(await api.listTokens()))} disabled={busy !== ""}>刷新令牌</button>
+                    <button className="btn small" onClick={() => run("tokens", async () => {
+                      setAccount(await api.accountSelf().catch(() => account));
+                      setTokens(await api.listTokens());
+                      setGroups(await api.listGroups().catch(() => groups));
+                    })} disabled={busy !== ""}>刷新余额/令牌</button>
                     <button className="btn small" onClick={newToken} disabled={busy !== ""}>新建令牌并填入</button>
                     <button className="btn small ghost" onClick={() => run("logout", async () => { await api.logout(); setAccount(null); setTokens([]); })} disabled={busy !== ""}>退出登录</button>
                   </div>
@@ -423,7 +475,17 @@ export default function App() {
                     : tokens.map((t) => (
                       <div className="token-row" key={t.id}>
                         <b>{t.name}</b>
-                        <span className="badge">{t.group || "默认分组"}</span>
+                        {selectedToken === t.id && <span className="badge ok">当前使用</span>}
+                        <select className="input" style={{ width: "auto", padding: "4px 8px" }} value={t.group}
+                          disabled={busy !== "" || groups.length === 0}
+                          title="切换分组（Codex 等多分组在此切换）"
+                          onChange={(e) => switchGroup(t, e.target.value)}>
+                          <option value="">默认分组</option>
+                          {groups.map((g) => (
+                            <option key={g.name} value={g.name}>{g.name}{g.ratio ? ` ×${g.ratio}` : ""}</option>
+                          ))}
+                          {t.group && !groups.some((g) => g.name === t.group) && <option value={t.group}>{t.group}</option>}
+                        </select>
                         {t.status !== 1 && <span className="badge warn">已禁用</span>}
                         <code>{t.keyMasked}</code>
                         <span style={{ flex: 1 }} />

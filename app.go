@@ -171,6 +171,19 @@ func (a *App) FetchTokenKey(tokenID int64) (string, error) {
 // CreateToken 创建令牌并返回明文 Key。
 func (a *App) CreateToken(name string) (string, error) { return a.engine.CreateToken(a.ctx, name) }
 
+// ListGroups 当前用户可用分组。
+func (a *App) ListGroups() ([]core.GroupInfo, error) { return a.engine.ListGroups(a.ctx) }
+
+// SwitchTokenGroup 切换令牌分组。
+func (a *App) SwitchTokenGroup(tokenID int64, group string) error {
+	return a.engine.SwitchTokenGroup(a.ctx, tokenID, group)
+}
+
+// CreateTokenInGroup 在指定分组创建令牌并返回明文 Key。
+func (a *App) CreateTokenInGroup(name, group string) (string, error) {
+	return a.engine.CreateTokenInGroup(a.ctx, name, group)
+}
+
 // HandleDeeplink 处理 token-helper://configure?code=... 一次性短码换 Key。
 func (a *App) HandleDeeplink(raw string) (*core.ExchangeResult, error) {
 	req, err := core.ParseDeeplink(raw)

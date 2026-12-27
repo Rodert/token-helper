@@ -151,12 +151,14 @@ Go 版本取自 `go.mod`（`go-version-file`），Node 24，Wails CLI 与 `go.mo
 |---|---|
 | `POST /api/user/login` | 用户名/密码登录（会话 cookie） |
 | `GET /api/user/self` | 用户信息 / 余额（`quota`、`used_quota`） |
-| `GET /api/status` | `quota_per_unit`，余额换算 |
+| `GET /api/status` | `quota_per_unit` + `quota_display_type`/币种，余额与累计已用换算（人民币平台显示 ¥） |
+| `GET /api/user/self/groups` | 当前用户可用分组（倍率/描述） |
+| `PUT /api/token/` | 更新令牌切换分组（先读详情保留原有限制字段） |
 | `GET /api/token/?p=0&size=100` | 令牌列表（Key 可能脱敏） |
 | `POST /api/token/:id/key` | 取令牌明文 Key |
 | `POST /api/token/` | 创建令牌 |
 
-平台开启登录验证码或账号启用两步验证时，应用给出可读提示并回退粘贴 Key——永不尝试绕过验证。
+登录成功后自动填入首个启用令牌的 Key、拉取模型并直达工具一键配置；令牌行可切换分组（Codex 等多分组场景），切换后刷新模型列表并提示重新一键配置受影响工具。平台开启登录验证码或账号启用两步验证时，应用给出可读提示并回退粘贴 Key——永不尝试绕过验证。密码不保存，会话存钥匙串。
 
 **更新检查。** 应用查 GitHub Releases 比较版本，提示并打开下载页，不做静默自更新。
 
