@@ -3,7 +3,9 @@ name: build
 # Every push to main: run tests -> build Windows / macOS universal / Linux installers -> update the dev pre-release
 # Pushing a v* tag (e.g. v1.0.0): same build, artifacts go to that formal release
 # Can also be triggered manually from the Actions tab (workflow_dispatch)
-# Packaging logic lives in scripts/package.sh; this workflow only calls it.
+# Packaging logic lives in scripts/package.sh and release logic (checksums,
+# publishing, stale-asset cleanup) in scripts/release.sh; this workflow only
+# calls them, so changing either does not require editing this file.
 
 on:
   push:
@@ -110,25 +112,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Generate checksums
-        run: |
-          cd dist
-          sha256sum token-helper-* > SHA256SUMS.txt
-          ls -lh
-      - name: Publish to Release
+      - name: Publish to Release (checksums, upload, stale-asset cleanup)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          NOTES="Automated build from commit $GITHUB_SHA. Downloads: Windows installer (.exe), macOS disk image (.dmg, Intel + Apple silicon), Linux AppImage (chmod +x before running; needs libgtk-3 and libwebkit2gtk-4.1). Builds are not code-signed yet: on Windows click \"More info\" then \"Run anyway\"; on macOS allow the app under System Settings > Privacy & Security."
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            TAG="$GITHUB_REF_NAME"
-            gh release view "$TAG" >/dev/null 2>&1 || \
-              gh release create "$TAG" --title "token-helper $TAG" --notes "$NOTES"
-            gh release upload "$TAG" dist/* --clobber
-            gh release edit "$TAG" --notes "$NOTES"
-          else
-            gh release view dev >/dev/null 2>&1 || \
-              gh release create dev --prerelease --title "token-helper dev build (automated)" --notes "$NOTES"
-            gh release upload dev dist/* --clobber
-            gh release edit dev --title "token-helper dev build (automated)" --notes "$NOTES"
-          fi
+        run: bash scripts/release.sh
