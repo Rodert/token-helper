@@ -1,75 +1,112 @@
 # token-helper
 
-本地桌面助手：一键把 API 地址、API Key 和模型配置进主流 AI 工具，不用手改配置文件。
+**Connect your API key to your AI coding tools in one click — no config files to edit by hand.**
 
-适用于拿到 API Key 后不知道怎么接进工具的用户：选节点 → 粘贴 Key → 选模型 → 点「一键配置」，写入前自动备份原配置，可一键恢复。
+[![Release](https://img.shields.io/github/v/release/Rodert/token-helper?include_prereleases&label=release)](https://github.com/Rodert/token-helper/releases)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#download)
 
-## 支持的工具
+You got an API key. Now Claude Code wants one config file, Codex wants another, Cursor wants a base URL override, and every tutorial assumes you already know where these files live. One wrong field and nothing works — and nothing tells you why.
 
-| 工具 | 配置位置 | 说明 |
-|---|---|---|
-| Claude Code | `~/.claude/settings.json` | 写入 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL` |
-| Codex / ChatGPT 桌面端 | `~/.codex/config.toml` | 写入 `model_provider` 与 `[model_providers.token-helper]`（Responses 协议） |
-| WorkBuddy | `~/.workbuddy/models.json` | 托管模型置顶，保留手动添加的模型；兼容 `~/.workbuddy-ai` |
-| Gemini CLI | `~/.gemini/.env` | 写入 `GEMINI_API_KEY` / `GOOGLE_GEMINI_BASE_URL` |
-| OpenCode | `~/.config/opencode/opencode.json` | 写入 `provider.token-helper` |
-| Cursor | 本地 Bridge（`127.0.0.1`） | 在 Cursor 设置里把 Override OpenAI Base URL 指向 Bridge、API Key 填实例令牌 |
+token-helper is a small desktop app that does this step for you. Pick a server, paste your key, choose a model, click once. The tool is configured, your original settings are backed up, and you can undo everything with one click.
 
-## 功能
+## Features
 
-- 预置 API 节点（推荐 / 备用）+ 节点测速；支持自定义任意第三方 API 地址（界面会提示 Key 将发往的域名）。
-- 从 `/v1/models` 拉取模型列表选择，也可手动填写模型名。
-- 连通性测试：按工具协议发最小流式请求（Anthropic Messages / OpenAI Responses / Chat Completions），返回首包耗时与可读错误。
-- 合并写入：只改托管字段，保留用户其他设置与注释；写前备份到 `~/.token-helper/backups`，一键恢复原配置；原子写防中断损坏。
-- Key 优先存系统钥匙串（macOS Keychain / Windows 凭据管理器），不可用时回退本机 0600 文件并在界面提示；不上传，日志与错误不打印明文 Key。
-- 账号登录（可选）：登录平台账号看余额、选令牌自动填入或新建令牌；验证码/两步验证场景回退粘贴 Key。
-- 网页一键唤起：控制台点「一键配置」通过一次性短码唤起应用自动填入（服务端对接规格见 `docs/服务端对接.md`，待平台实现）。
-- 节点列表远程下发：应用从本仓库 `nodes.json` 拉取，失败回退内置节点。
-- 更新检查：查 GitHub Releases 提示新版本并打开下载页。
+- **One-click setup** for Claude Code, Codex / ChatGPT desktop, Cursor, WorkBuddy, Gemini CLI and OpenCode — the app detects what's installed on your machine.
+- **Two ways to bring your key**: paste an API key, or sign in with your platform account to see your balance and pick (or create) a token automatically.
+- **Preset servers with speed test**: built-in API endpoints are measured so you can pick the fastest one. Prefer your own provider? Enter any custom base URL — bring your own endpoint.
+- **Model picker**: the app fetches the model list from your endpoint, so you select a real model name instead of typing one from memory.
+- **Safe by default**: before touching anything, your existing configuration is backed up. Only the fields token-helper manages are changed; your other settings and comments stay intact. One click restores everything to how it was.
+- **Built-in connection test**: sends a minimal streaming request in each tool's own protocol and reports time-to-first-token, or a readable error if something is wrong.
+- **Your key stays on your machine**: stored in the system keychain (macOS Keychain / Windows Credential Manager), never uploaded, never printed in logs.
+- **Stays current**: server list updates remotely without a new download, and the app checks GitHub Releases for new versions.
 
-## 下载
+## Supported tools
 
-到仓库 **Releases** 下载对应平台的包：
-
-| 平台 | 文件 |
+| Tool | What token-helper does |
 |---|---|
-| Windows（x64） | `token-helper-windows-amd64.zip` |
-| macOS（Intel + Apple 芯片通用） | `token-helper-macos-universal.zip` |
-| Linux（x64） | `token-helper-linux-amd64.tar.gz` |
+| Claude Code | Points it at your endpoint with your key and chosen model |
+| Codex / ChatGPT desktop | Adds token-helper as the model provider |
+| Cursor | Runs a local bridge so Cursor's bring-your-own-key mode can use your endpoint |
+| WorkBuddy | Adds your models to the top of its model list, keeping models you added yourself |
+| Gemini CLI | Sets your key and endpoint |
+| OpenCode | Adds token-helper as a provider |
 
-`dev` 预发布是每次推送自动构建的最新开发版；`v*` 是正式版。附 `SHA256SUMS.txt` 可校验完整性。
-Linux 运行依赖（Ubuntu 24.04）：`sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0`。
+## Download
 
-## 开发
+Grab the package for your platform from [Releases](https://github.com/Rodert/token-helper/releases):
 
-技术栈：Wails v2（Go）+ React/TypeScript，目标 Windows + macOS（Intel / Apple 芯片通用）+ Linux。
+| Platform | File |
+|---|---|
+| Windows (x64) | `token-helper-windows-amd64-installer.exe` |
+| macOS (Intel + Apple silicon, universal) | `token-helper-macos-universal.dmg` |
+| Linux (x64) | `token-helper-linux-amd64.AppImage` |
 
-```bash
-# 核心逻辑测试（mock 上游，不发真实请求）
-go test ./...
-go vet ./...
+The `dev` pre-release is the latest build, updated automatically on every change; `v*` releases are stable versions. Each release includes `SHA256SUMS.txt` so you can verify your download.
 
-# 前端
-cd frontend && npm install && npm run build
+Install: run the Windows installer; on macOS open the DMG and drag token-helper into Applications; on Linux `chmod +x token-helper-linux-amd64.AppImage` and run it (runtime dependencies on Ubuntu 24.04: `sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0`).
 
-# 桌面开发 / 打包（需 Wails CLI 与对应平台工具链）
-wails dev
-wails build
-```
+## Quick start
 
-项目规则见 `AGENTS.md`，决策台账与阶段计划见 `visions.md`，真机调试见 `docs/调试指南.md`，CI 构建说明见 `docs/ci-workflow.md`。
+1. Download and install token-helper (Windows installer / macOS DMG / Linux AppImage), then open it (see [First launch](#first-launch) if your system shows a warning).
+2. Pick a server — run the speed test if you're not sure which one is fastest for you.
+3. Paste your API key, or sign in to your account and pick a token.
+4. Choose a model from the list the app fetches for you.
+5. Find your tool in the list and click **One-click setup**.
+6. Restart the tool and start using it. Use the built-in test if you want to confirm the connection first.
 
-## 首次打开被系统拦截怎么办
+Changed your mind? Click **Restore** on the tool's card and its configuration goes back to exactly what it was before.
 
-当前版本尚未做代码签名，第一次打开时系统会弹警告，这是正常的，按下面点就行（只需一次）：
+## First launch
 
-**Windows**：双击后弹出蓝色窗口「Windows 已保护你的电脑」→ 点左下角「更多信息」→ 再点「仍要运行」。
+Current builds are not code-signed yet, so your system will warn you the first time you open the app. This is expected, and you only need to do this once:
 
-**macOS**：双击提示「无法打开，因为无法验证开发者」或「已损坏」时，二选一：
-1. 打开「系统设置 → 隐私与安全性」，拉到下方找到 token-helper 被拦截的提示，点「仍要打开」，再确认一次；
-2. 或打开「终端」，粘贴运行：`xattr -cr /Applications/token-helper.app`（路径按实际存放位置改），然后再双击打开。
+**Windows** — SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
 
-请只从官方渠道下载，不要运行别人转发的不明安装包。
+**macOS** — If you see "cannot be opened because the developer cannot be verified" or "is damaged", either:
+
+1. Open **System Settings → Privacy & Security**, scroll down to the token-helper message, and click **Open Anyway**; or
+2. Open Terminal and run `xattr -cr /Applications/token-helper.app` (adjust the path if you put the app elsewhere), then open the app again.
+
+Only download token-helper from this repository's Releases page — don't run copies forwarded by strangers.
+
+## Privacy & security
+
+- Your API key is stored locally in your operating system's keychain. If the keychain is unavailable, it falls back to a local file readable only by your user account, and the app tells you.
+- The key is sent only to the endpoint you selected. If you enter a custom third-party endpoint, the app clearly shows which domain your key will go to before you confirm.
+- Keys obtained by signing in to your account are only ever used with that platform's own endpoints.
+- Logs, error messages and diagnostics never contain your key in plain text.
+- Speed tests don't send your key at all. The connection test sends one minimal request to your endpoint (it uses a tiny amount of quota) so you can see a real result.
+
+## FAQ
+
+**Will it break my existing configuration?**
+No. token-helper backs up your original configuration before the first change, merges only the fields it manages, and preserves your other settings and comments. **Restore** puts everything back.
+
+**Where does my API key go?**
+To the endpoint you picked, and nowhere else. It's stored in your system keychain on your own machine.
+
+**How does Cursor work? Cursor doesn't accept a custom endpoint directly.**
+token-helper runs a small local bridge on your machine and Cursor connects to it through its official bring-your-own-key setting. The app shows you the exact address and token to paste into Cursor. The bridge must be running while you use Cursor; the app can keep it running in the background when you close the window.
+
+**Which APIs can I use?**
+The preset servers are ready to go. You can also enter any compatible third-party endpoint (base URL + key) — the app warns you which domain will receive your key.
+
+**The sign-in asks for a captcha or two-factor code. What now?**
+The app won't try to bypass verification. Just paste an API key instead — everything else works the same.
+
+## Status & roadmap
+
+token-helper is early software, actively developed and already usable for day-to-day setup. Honest status:
+
+- ✅ One-click setup, backup/restore, account sign-in, Cursor bridge, three-platform installers
+- 🔜 One-click launch from the web console (client ready, server side in progress)
+- 🔜 Code signing for Windows and macOS, so first launch stops showing warnings
+- ✅ Installer packages: Windows NSIS installer, macOS DMG, Linux AppImage
+
+## Contributing
+
+Bug reports and ideas are welcome via [Issues](https://github.com/Rodert/token-helper/issues). If you want to build from source or understand how it works inside, start with [develop.md](develop.md) (development guide, in Chinese).
 
 ## License
 
