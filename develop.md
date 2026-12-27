@@ -49,7 +49,9 @@ token-helper 是用 [Wails v2](https://wails.io) 构建的桌面应用（Go 后�
 | 工具 | 配置文件 | 写入内容 |
 |---|---|---|
 | Claude Code | `~/.claude/settings.json` | `env.ANTHROPIC_BASE_URL`、`env.ANTHROPIC_AUTH_TOKEN`、`env.ANTHROPIC_MODEL` |
-| Codex / ChatGPT 桌面端 | `~/.codex/config.toml` | `model_provider` + `[model_providers.token-helper]`（`base_url` 带 `/v1`、`wire_api = "responses"`、`experimental_bearer_token`）。定向文本编辑，保留注释与其他段落；刻意不用 TOML 序列化库。 |
+| Claude 桌面端 | `~/.token-helper/claude-desktop-gateway.json`（内部生成的导入配置） | `claude_desktop_config.json` 无应用级 Base URL/Key（MCP 用），不误写；自定义端点走 Developer Mode 的 Configure Third-party inference（`inferenceProvider=gateway`、`inferenceGatewayBaseUrl`、`inferenceGatewayApiKey`，网关需 Anthropic Messages `/v1/messages` 流式+工具调用）。一键配置生成可导入配置 + 卡片内一键复制三件套与小字引导；测试连通走 anthropic-messages。 |
+| ChatGPT / Codex | `~/.codex/config.toml` | `model_provider` + `[model_providers.token-helper]`（`base_url` 带 `/v1`、`wire_api = "responses"`、`experimental_bearer_token`）。定向文本编辑，保留注释与其他段落；刻意不用 TOML 序列化库。 |
+| DeepSeek Harness | `$DSH_HOME/profiles/web/cordis.patch.yml`（默认 `~/.dsh`）+ `~/.dsh/.credentials.yaml` | `llm-pi-ai.providers.token-helper`（displayName/apiKeyEnv/api=openai-completions/baseURL 带 `/v1`/models）+ `agent-default-model`；密钥进 `.credentials.yaml` 的 `refs.TOKEN_HELPER_API_KEY`。YAML 定向文本编辑保留已有 provider/段/注释；两个文件都备份、恢复回原样。 |
 | WorkBuddy | `~/.workbuddy/models.json`（兼容旧路径 `~/.workbuddy-ai`） | 托管条目（`token-helper:<model>`）置顶，保留手动添加的模型；数组与对象两种文件形态都处理。 |
 | Gemini CLI | `~/.gemini/.env` | `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL`。定向行编辑，保留其他行。 |
 | OpenCode | `~/.config/opencode/opencode.json` | `provider.token-helper`（`@ai-sdk/openai-compatible`） |

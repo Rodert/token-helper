@@ -1,6 +1,6 @@
 # token-helper 项目规则
 
-本地桌面助手：让 API 用户一键把 API 地址 / Key / 模型配置进 Claude Code、Codex / ChatGPT 桌面端、WorkBuddy、Gemini CLI、OpenCode、Grok Build（原 Cursor）等工具，不用手改配置文件。
+本地桌面助手：让 API 用户一键把 API 地址 / Key / 模型配置进 Claude Code、Claude 桌面端、ChatGPT / Codex、WorkBuddy、DeepSeek Harness、Gemini CLI、OpenCode、Grok Build（原 Cursor）等工具，不用手改配置文件。
 
 ## 仓库纪律
 

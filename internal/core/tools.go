@@ -22,8 +22,10 @@ type toolDef struct {
 
 var toolDefs = []toolDef{
 	{ToolClaude, "Claude Code", true, ""},
-	{ToolCodex, "Codex / ChatGPT 桌面端", true, ""},
+	{ToolClaudeDesktop, "Claude 桌面端", true, ""},
+	{ToolCodex, "ChatGPT / Codex", true, ""},
 	{ToolWorkBuddy, "WorkBuddy", true, ""},
+	{ToolDeepSeek, "DeepSeek Harness", true, ""},
 	{ToolGemini, "Gemini CLI", true, ""},
 	{ToolOpenCode, "OpenCode", true, ""},
 	{ToolCursor, "Grok Build（原 Cursor）", true, ""},
@@ -34,8 +36,13 @@ func (e *Engine) ConfigPath(tool ToolID) string {
 	switch tool {
 	case ToolClaude:
 		return filepath.Join(e.HomeDir, ".claude", "settings.json")
+	case ToolClaudeDesktop:
+		// 内部生成的第三方推理（gateway）导入配置；不误写 MCP 配置。
+		return e.claudeDesktopConfigPath()
 	case ToolCodex:
 		return filepath.Join(e.HomeDir, ".codex", "config.toml")
+	case ToolDeepSeek:
+		return e.dshPatchPath()
 	case ToolWorkBuddy:
 		return e.workBuddyPath()
 	case ToolGemini:
@@ -99,9 +106,21 @@ func (e *Engine) detectInstalled(tool ToolID) bool {
 	switch tool {
 	case ToolClaude:
 		return look("claude") || exists(filepath.Join(home, ".claude"))
+	case ToolClaudeDesktop:
+		if runtime.GOOS == "darwin" && exists("/Applications/Claude.app") {
+			return true
+		}
+		if runtime.GOOS == "windows" && os.Getenv("LOCALAPPDATA") != "" {
+			programs := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs")
+			return exists(filepath.Join(programs, "Claude", "Claude.exe")) ||
+				exists(filepath.Join(os.Getenv("LOCALAPPDATA"), "AnthropicClaude"))
+		}
+		return look("claude-desktop") || exists(filepath.Join(home, ".config", "Claude"))
 	case ToolCodex:
 		return look("codex") || exists(filepath.Join(home, ".codex")) ||
 			(runtime.GOOS == "darwin" && exists("/Applications/ChatGPT.app"))
+	case ToolDeepSeek:
+		return look("dsh", "deepseek-harness") || exists(e.dshHome())
 	case ToolWorkBuddy:
 		return exists(filepath.Join(home, ".workbuddy")) || exists(filepath.Join(home, ".workbuddy-ai")) ||
 			(runtime.GOOS == "darwin" && exists("/Applications/WorkBuddy.app"))
@@ -144,6 +163,10 @@ func (e *Engine) fillSummary(st *ToolStatus) {
 		k, _ := env["ANTHROPIC_AUTH_TOKEN"].(string)
 		st.HasKey = k != ""
 		st.Configured = st.HasKey && st.CurrentBase != ""
+	case ToolClaudeDesktop:
+		e.fillClaudeDesktopSummary(st)
+	case ToolDeepSeek:
+		e.fillDeepSeekSummary(st)
 	case ToolCodex:
 		data, err := os.ReadFile(st.ConfigPath)
 		if err != nil {
@@ -228,6 +251,10 @@ func (e *Engine) Apply(req ApplyRequest) (*ApplyResult, error) {
 	switch req.Tool {
 	case ToolClaude:
 		err = e.applyClaude(path, req)
+	case ToolClaudeDesktop:
+		err = e.applyClaudeDesktop(path, req)
+	case ToolDeepSeek:
+		err = e.applyDeepSeekHarness(path, req)
 	case ToolCodex:
 		err = e.applyCodex(path, req)
 	case ToolWorkBuddy:

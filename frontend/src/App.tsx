@@ -15,6 +15,8 @@ const NAV = [
 
 const TOOL_STYLE: Record<string, { mark: string; color: string }> = {
   "claude-code": { mark: "C", color: "linear-gradient(135deg,#d97757,#b45309)" },
+  "claude-desktop": { mark: "C", color: "linear-gradient(135deg,#e08a63,#9a3412)" },
+  "deepseek-harness": { mark: "D", color: "linear-gradient(135deg,#4d6bfe,#1e3a8a)" },
   codex: { mark: "G", color: "linear-gradient(135deg,#10a37f,#0b7a5c)" },
   workbuddy: { mark: "W", color: "linear-gradient(135deg,#3b82f6,#1d4ed8)" },
   "gemini-cli": { mark: "✧", color: "linear-gradient(135deg,#8b5cf6,#2563eb)" },
@@ -53,7 +55,7 @@ export default function App() {
   const [version, setVersion] = useState("");
   const [tests, setTests] = useState<Record<string, TestResult>>({});
   const [copied, setCopied] = useState("");
-  const [grokOpen, setGrokOpen] = useState(false);
+  const [openPanel, setOpenPanel] = useState("");
   const [active, setActive] = useState<string>("start");
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const saved = localStorage.getItem("th-theme");
@@ -161,7 +163,7 @@ export default function App() {
     const r = await api.applyTool(tool.id, effectiveBase, apiKey.trim(), model.trim());
     log(`${tool.name}：${r.message}`);
     await refreshTools();
-    if (tool.id === "cursor") setGrokOpen(true);
+    if (tool.id === "cursor" || tool.id === "claude-desktop") setOpenPanel(tool.id);
   });
 
   const restore = (tool: ToolStatus) => {
@@ -203,7 +205,7 @@ export default function App() {
     const style = TOOL_STYLE[t.id] || { mark: t.name[0] || "?", color: "linear-gradient(135deg,#64748b,#334155)" };
     const tr = tests[t.id];
     return (
-      <div key={t.id} className={`card ${t.configured ? "configured" : ""} ${t.id === "cursor" && grokOpen ? "expanded" : ""}`}>
+      <div key={t.id} className={`card ${t.configured ? "configured" : ""} ${openPanel === t.id ? "expanded" : ""}`}>
         <div className="card-head">
           <div className="avatar" style={{ background: style.color }}>{style.mark}</div>
           <b>{t.name}</b>
@@ -225,14 +227,15 @@ export default function App() {
               {busy === "test-" + t.id ? "测试中…" : "测试连通"}
             </button>
             <button className="btn ghost danger" disabled={!t.hasBackup || busy !== ""} onClick={() => restore(t)}>恢复</button>
-            {t.id === "cursor" && (
-              <button className="btn ghost" onClick={() => setGrokOpen(!grokOpen)}>
-                {grokOpen ? "收起" : "桌面版填写方法"}
+            {(t.id === "cursor" || t.id === "claude-desktop") && (
+              <button className="btn ghost" onClick={() => setOpenPanel(openPanel === t.id ? "" : t.id)}>
+                {openPanel === t.id ? "收起" : t.id === "cursor" ? "桌面版填写方法" : "导入方法"}
               </button>
             )}
           </div>
         )}
-        {t.id === "cursor" && grokOpen && grokPanel()}
+        {t.id === "cursor" && openPanel === t.id && grokPanel()}
+        {t.id === "claude-desktop" && openPanel === t.id && claudeDesktopPanel()}
       </div>
     );
   };
@@ -281,6 +284,21 @@ export default function App() {
                 </div>
               </details>
                 </div>
+  );
+
+  const claudeDesktopPanel = () => (
+    <div className="card-panel">
+      <p className="hint">一键配置已生成第三方推理（gateway）导入配置。还需在 Claude 桌面端导入一次（逐个复制）：</p>
+      {copyRow("Gateway Base URL", effectiveBase)}
+      {copyRow("Gateway API Key", apiKey.trim(), true)}
+      {copyRow("模型 ID", model.trim())}
+      <ol className="guide">
+        <li>打开 Claude 桌面端 → <b>Developer Mode</b> → <b>Configure Third-party inference</b>。</li>
+        <li>Provider 选 <b>gateway</b>，填上面的 Base URL 与 API Key，模型填模型 ID。</li>
+        <li>保存后重启 Claude 桌面端，选该模型对话。</li>
+      </ol>
+      <p className="hint">小提示：网关需支持 Anthropic Messages（/v1/messages）流式与工具调用，本节点已支持；「测试连通」测的就是这条协议。</p>
+    </div>
   );
 
   return (

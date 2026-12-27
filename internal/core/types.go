@@ -13,12 +13,14 @@ import (
 type ToolID string
 
 const (
-	ToolClaude    ToolID = "claude-code"
-	ToolCodex     ToolID = "codex"
-	ToolWorkBuddy ToolID = "workbuddy"
-	ToolGemini    ToolID = "gemini-cli"
-	ToolOpenCode  ToolID = "opencode"
-	ToolCursor    ToolID = "cursor"
+	ToolClaude        ToolID = "claude-code"
+	ToolClaudeDesktop ToolID = "claude-desktop"
+	ToolCodex         ToolID = "codex"
+	ToolWorkBuddy     ToolID = "workbuddy"
+	ToolDeepSeek      ToolID = "deepseek-harness"
+	ToolGemini        ToolID = "gemini-cli"
+	ToolOpenCode      ToolID = "opencode"
+	ToolCursor        ToolID = "cursor"
 )
 
 // Node 是一个 API 节点（预置或自定义）。

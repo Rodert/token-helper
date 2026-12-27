@@ -12,7 +12,7 @@ token-helper is a small desktop app that does this step for you. Pick a server, 
 
 ## Features
 
-- **One-click setup** for Claude Code, Codex / ChatGPT desktop, Grok Build (formerly Cursor), WorkBuddy, Gemini CLI and OpenCode — the app detects what's installed on your machine.
+- **One-click setup** for Claude Code, Claude desktop, ChatGPT / Codex, Grok Build (formerly Cursor), WorkBuddy, DeepSeek Harness, Gemini CLI and OpenCode — the app detects what's installed on your machine.
 - **Two ways to bring your key**: paste an API key, or sign in with your platform account to see your balance and pick (or create) a token automatically.
 - **Preset servers with speed test**: built-in API endpoints are measured so you can pick the fastest one. Prefer your own provider? Enter any custom base URL — bring your own endpoint.
 - **Model picker**: the app fetches the model list from your endpoint, so you select a real model name instead of typing one from memory.
@@ -26,8 +26,10 @@ token-helper is a small desktop app that does this step for you. Pick a server, 
 | Tool | What token-helper does |
 |---|---|
 | Claude Code | Points it at your endpoint with your key and chosen model |
-| Codex / ChatGPT desktop | Adds token-helper as the model provider |
+| Claude desktop | Prepares the third-party inference (gateway) config to import once |
+| ChatGPT / Codex | Adds token-helper as the model provider |
 | Grok Build (formerly Cursor) | One click writes the terminal (TUI) custom-model config so it works right away, and prepares the three values to paste into the desktop app |
+| DeepSeek Harness | Adds token-helper as a provider and sets it as the default model |
 | WorkBuddy | Adds your models to the top of its model list, keeping models you added yourself |
 | Gemini CLI | Sets your key and endpoint |
 | OpenCode | Adds token-helper as a provider |

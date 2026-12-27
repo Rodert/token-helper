@@ -27,8 +27,9 @@ async function call<T>(method: string, fallback: () => T, ...args: unknown[]): P
 }
 
 const demoTools: ToolStatus[] = [
-  ["claude-code", "Claude Code"], ["codex", "Codex / ChatGPT 桌面端"],
-  ["workbuddy", "WorkBuddy"], ["gemini-cli", "Gemini CLI"],
+  ["claude-code", "Claude Code"], ["claude-desktop", "Claude 桌面端"],
+  ["codex", "ChatGPT / Codex"], ["workbuddy", "WorkBuddy"],
+  ["deepseek-harness", "DeepSeek Harness"], ["gemini-cli", "Gemini CLI"],
   ["opencode", "OpenCode"], ["cursor", "Grok Build（原 Cursor）"],
 ].map(([id, name]) => ({
   id, name, installed: false, configPath: "", configured: false,

@@ -143,7 +143,7 @@ func FetchModels(ctx context.Context, baseURL, apiKey string) ([]string, error) 
 // ProtocolFor 返回某工具连通性测试使用的协议。
 func ProtocolFor(tool ToolID) string {
 	switch tool {
-	case ToolClaude:
+	case ToolClaude, ToolClaudeDesktop:
 		return "anthropic-messages"
 	case ToolCodex:
 		return "openai-responses"
