@@ -1,3 +1,4 @@
+// Secret storage: system keychain first, 0600 local file fallback with UI warning.
 package core
 
 import (

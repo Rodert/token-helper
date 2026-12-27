@@ -1,3 +1,4 @@
+// Wails binding layer: thin forwarding to internal/core, no business logic here.
 package main
 
 import (

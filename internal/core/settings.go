@@ -1,3 +1,4 @@
+// App settings persistence; never contains plain-text keys.
 package core
 
 import (

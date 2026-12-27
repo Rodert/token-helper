@@ -1,3 +1,4 @@
+// Typed wrappers around the Wails bindings exposed by app.go.
 // Wails 绑定桥：桌面环境走 window.go.main.App，浏览器预览时用假数据兜底。
 export interface ToolStatus {
   id: string; name: string; installed: boolean; configPath: string;

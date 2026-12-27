@@ -1,5 +1,8 @@
 # Go / Wails
 build/bin/
+build/appicon.png
+build/appimage/
+dist/
 *.exe
 *.app
 *.dmg
@@ -13,3 +16,7 @@ frontend/dist/*
 .DS_Store
 *.log
 .token-helper/
+
+# Wails generated
+frontend/wailsjs/
+frontend/package.json.md5

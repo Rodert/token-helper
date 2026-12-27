@@ -1,3 +1,4 @@
+// Shared types, preset nodes and the remote node-list URL.
 // Package core 实现 token-helper 的全部核心逻辑：工具探测、配置合并写入、
 // 备份恢复、节点测速、模型拉取与连通性测试。与 UI 框架无关，可独立测试。
 package core

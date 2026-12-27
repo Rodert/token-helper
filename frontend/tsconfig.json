@@ -1,3 +1,4 @@
+// TypeScript configuration for the token-helper frontend.
 {
   "compilerOptions": {
     "target": "ES2020",

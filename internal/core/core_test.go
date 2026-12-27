@@ -1,3 +1,4 @@
+// Core unit tests: config merge, backup/restore, tool formats, mock upstreams.
 package core
 
 import (

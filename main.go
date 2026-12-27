@@ -1,3 +1,4 @@
+// token-helper entry point: Wails app bootstrap, single-instance and deeplink forwarding.
 package main
 
 import (

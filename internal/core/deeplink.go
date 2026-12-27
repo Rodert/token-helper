@@ -1,3 +1,4 @@
+// token-helper:// deeplink parsing and one-time-code exchange; plain keys are rejected.
 package core
 
 import (

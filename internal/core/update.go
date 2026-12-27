@@ -1,3 +1,4 @@
+// Update check against GitHub Releases; no silent self-update.
 package core
 
 import (

@@ -1,3 +1,4 @@
+// Upstream API client: node speed test, model list fetch, connectivity test.
 package core
 
 import (

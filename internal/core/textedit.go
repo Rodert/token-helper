@@ -1,3 +1,4 @@
+// Targeted text editing for TOML/.env configs, preserving comments and order.
 package core
 
 import (

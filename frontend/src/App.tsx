@@ -1,3 +1,4 @@
+// Main UI: server picker, key/model panel, tool cards, operation log.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, AccountInfo, BridgeStatus, NodeInfo, PingResult, TokenInfo, ToolStatus, UpdateInfo } from "./api";
 

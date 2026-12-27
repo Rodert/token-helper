@@ -1,3 +1,4 @@
+// Phase-2 unit tests: bridge, deeplink, account login, keychain fallback, edge cases.
 package core
 
 import (

@@ -1,3 +1,4 @@
+// Supported-tool detection and one-click configuration writers.
 package core
 
 import (

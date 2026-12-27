@@ -1,3 +1,4 @@
+// Account login against New API-style endpoints: balance, token list and creation.
 package core
 
 import (

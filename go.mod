@@ -1,3 +1,4 @@
+// token-helper: one-click API key setup for AI coding tools (Wails v2 + React).
 module github.com/Rodert/token-helper
 
 go 1.26.0

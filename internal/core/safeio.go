@@ -1,3 +1,4 @@
+// Safe file IO: atomic writes, backups and restore for tool config files.
 package core
 
 import (

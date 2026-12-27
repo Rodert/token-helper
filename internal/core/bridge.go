@@ -1,3 +1,4 @@
+// Cursor local bridge: OpenAI-compatible proxy on 127.0.0.1 with instance-token auth.
 package core
 
 import (
