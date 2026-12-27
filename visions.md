@@ -40,6 +40,7 @@
 
 | 日期 | Commit | 变更 |
 |---|---|---|
+| 2026-12-27 | 本条提交 | 浏览器授权部署文档 docs/浏览器授权部署.md（照抄步骤：拉代码/环境变量/docker compose/Nginx·Caddy·Tunnel 反代/验证/排障，全占位符不写真实 IP 与隐私；全仓排查无真实 IP/隐私泄漏）+ AGENTS 部署指针与隐私红线 |
 | 2026-12-27 | 本条提交 | 浏览器授权登录（New API 平台，默认 ai.silicogrove.com 可配置）：state 防重放、token-helper://auth 一次性短码兑换会话/Key、登录后余额/累计/切分组/自动填 Key 拉模型；服务端交付物 server/token-helper-auth（授权页+短码签发/兑换+New API 会话对接、Docker/反代部署说明、单测），不改官方源码；密码登录与粘贴 Key 回退保留 |
 | 2026-12-27 | 本条提交 | Grok Build 本地桥正式集成：默认开启（启动/一键配置自动拉起，手动关还原官方）、固定端口 18969、Connect-RPC/h2c 模拟后端（GetMe/AvailableModels/Run 翻译+工具调用）、多策略修补（bundle JS+product.json 校验和、state.vscdb 目标键快照事务、settings、私有推理 TOML、旧版启动参数）、一键逐字还原、未知端点脱敏日志；modernc.org/sqlite 纯 Go 驱动（+约 4.4MB）；界面删实验文案、版本徽标橙色点击更新（入口只在左上角、底部无检查更新）、配置中心与节点默认折叠（API Key 常显）、每工具专属 Key（折叠输入/无则用通用/脱敏标识）、Claude 桌面一键直写 3P profile（删手动导入）、全工具零手动原则入 AGENTS |
 | 2026-12-27 | 本条提交 | CI 打包提速：test 与 build 并行（release 等两者，单测失败不发布）、test 去 GTK/WebKit apt 只跑 ./internal/...、apt 只剩 Linux build 一次（--no-install-recommends 免 update）、setup-go 缓存、Wails CLI/appimagetool actions/cache、Windows 先查预装 NSIS、package.sh wails build 加 -m -nosyncgomod -skipbindings -trimpath -ldflags "-s -w"、前端 npm ci、paths-ignore 文档类 push 不打包（tag 不受影响）、artifact compression-level 0、release 稀疏检出；新版 workflow 待维护者手动粘贴更新（docs/ci-workflow.md 已同步逐字一致） |
