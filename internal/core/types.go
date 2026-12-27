@@ -25,6 +25,46 @@ const (
 	ToolCursor        ToolID = "cursor"
 )
 
+// DefaultToolModels 每工具默认模型（2026-12-27 用户定版）：
+// Claude Code/桌面端 Sonnet 5.5、ChatGPT/Codex GPT 6.2 Sol、
+// Gemini CLI Gemini 4 Neon、DeepSeek Harness DeepSeek V4.1 Flash
+// （官方别名 deepseek-flash）；其余工具默认 GPT 6.2 Sol。
+// 用户可在卡片里改，拉模型列表后默认模型不存在则回退列表首个并提示。
+var DefaultToolModels = map[ToolID]string{
+	ToolClaude: "claude-sonnet-5-5", ToolClaudeDesktop: "claude-sonnet-5-5",
+	ToolCodex: "gpt-6.2-sol", ToolGemini: "gemini-4-neon",
+	ToolDeepSeek:  "deepseek-flash",
+	ToolWorkBuddy: "gpt-6.2-sol", ToolOpenCode: "gpt-6.2-sol", ToolCursor: "gpt-6.2-sol",
+}
+
+// DefaultModelFor 返回工具默认模型（未知工具回退 GPT 6.2 Sol）。
+func DefaultModelFor(tool ToolID) string {
+	if m, ok := DefaultToolModels[tool]; ok {
+		return m
+	}
+	return "gpt-6.2-sol"
+}
+
+// ResolveModelInList 在模型列表里选模型：用户已选且存在则保留，
+// 否则工具默认模型存在则选默认，都不存在回退列表首个（fellBack=true 需提示）。
+func ResolveModelInList(tool ToolID, current string, list []string) (string, bool) {
+	for _, m := range list {
+		if m == current && current != "" {
+			return current, false
+		}
+	}
+	d := DefaultModelFor(tool)
+	for _, m := range list {
+		if m == d {
+			return d, false
+		}
+	}
+	if len(list) > 0 {
+		return list[0], true
+	}
+	return d, false
+}
+
 // Node 是一个 API 节点（预置或自定义）。
 type Node struct {
 	Name    string `json:"name"`
@@ -100,12 +140,15 @@ type Engine struct {
 	GrokStateDBPath  string
 	GrokAppDir       string // resources/app 路径（测试注入）
 	ClaudeDesktopDir string // Claude 桌面端目录父级（测试注入）
-	GrokProcessCheck func() bool
-	secretBox        *secretBox
-	bridge           *Bridge
-	account          *AccountClient
-	authMu           sync.Mutex
-	pendingAuth      *pendingBrowserAuth
+	// ClaudeZhResourcesDir / ClaudeRunningOverride 汉化工具测试注入。
+	ClaudeZhResourcesDir  string
+	ClaudeRunningOverride *bool
+	GrokProcessCheck      func() bool
+	secretBox             *secretBox
+	bridge                *Bridge
+	account               *AccountClient
+	authMu                sync.Mutex
+	pendingAuth           *pendingBrowserAuth
 }
 
 // NewEngine 按真实用户主目录构造 Engine。

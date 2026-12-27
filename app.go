@@ -87,6 +87,11 @@ func (a *App) SaveToolKey(tool, key string) error {
 	return a.engine.SaveToolKey(core.ToolID(tool), key)
 }
 
+// SaveToolModel 保存某工具模型选择（空=回退默认模型）。
+func (a *App) SaveToolModel(tool, model string) error {
+	return a.engine.SaveToolModel(core.ToolID(tool), model)
+}
+
 // ApplyTool 一键配置某工具，并保存本地设置（Key 只存本机 0600 文件）。
 func (a *App) ApplyTool(tool, baseURL, apiKey, model string) (*core.ApplyResult, error) {
 	// 专属 Key 优先，没填则用顶部通用 Key。
@@ -110,6 +115,10 @@ func (a *App) ApplyTool(tool, baseURL, apiKey, model string) (*core.ApplyResult,
 		s.APIKey = apiKey // 专属 Key 不覆盖顶部通用 Key
 	}
 	s.Model = model
+	if s.ToolModels == nil {
+		s.ToolModels = map[string]string{}
+	}
+	s.ToolModels[tool] = model
 	if err := a.engine.SaveSettings(s); err != nil {
 		return res, fmt.Errorf("配置已写入，但保存本地设置失败: %w", err)
 	}
@@ -287,3 +296,14 @@ func (a *App) SavePreferences(keepBridgeOnClose bool, platformURL, authPath stri
 	s.AuthPath = strings.TrimSpace(authPath)
 	return a.engine.SaveSettings(s)
 }
+
+// ---- 工具区：Claude 桌面端汉化（轻量补丁） ----
+
+// GetClaudeZhStatus 汉化状态。
+func (a *App) GetClaudeZhStatus() core.ClaudeZhStatus { return a.engine.ClaudeZhStatus() }
+
+// ApplyClaudeZh 一键汉化。
+func (a *App) ApplyClaudeZh() (*core.ApplyResult, error) { return a.engine.ApplyClaudeZh(a.ctx) }
+
+// RestoreClaudeZh 一键还原汉化。
+func (a *App) RestoreClaudeZh() (*core.ApplyResult, error) { return a.engine.RestoreClaudeZh() }

@@ -1,0 +1,401 @@
+// Claude Desktop lightweight Chinese localization (tools section).
+// 轻量补丁：中文翻译 JSON 写入资源目录 + 前端语言白名单加 zh-CN +
+// config locale=zh-CN；不改 app.asar、不重签名。一键应用/一键还原，
+// 写前备份，运行中拒绝并提示退出，官方升级覆盖后可重跑。
+//
+// 翻译资源来自 javaht/claude-desktop-zh-cn（MIT 许可证，与本项目
+// PolyForm Noncommercial 兼容）：运行时从其仓库下发并缓存到本机，
+// 署名与许可证文本随缓存保存（THIRD-PARTY-NOTICE.txt），不复制其代码。
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+)
+
+// ClaudeZhStatus 是汉化工具状态。
+type ClaudeZhStatus struct {
+	Installed bool   `json:"installed"`
+	Applied   bool   `json:"applied"`
+	Running   bool   `json:"running"`
+	Message   string `json:"message"`
+}
+
+// 翻译资源下发地址（MIT 项目 javaht/claude-desktop-zh-cn 的 resources/）。
+// 可用环境变量 TOKEN_HELPER_CLAUDE_ZH_BASE 覆盖（自建镜像/测试）。
+var ClaudeZhResourceBase = "https://raw.githubusercontent.com/javaht/claude-desktop-zh-cn/main/resources"
+
+const claudeZhNotice = `Claude Desktop Chinese translation resources
+Source: https://github.com/javaht/claude-desktop-zh-cn (resources/)
+License: MIT License. Copyright (c) javaht and contributors.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files, to deal in the Software
+without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies, subject to
+including the above copyright notice and this permission notice in all copies.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+`
+
+// claudeZhResourcesDir 定位 Claude 桌面端资源目录（测试可注入）。
+func (e *Engine) claudeZhResourcesDir() string {
+	if e.ClaudeZhResourcesDir != "" {
+		return e.ClaudeZhResourcesDir
+	}
+	var candidates []string
+	switch runtime.GOOS {
+	case "darwin":
+		candidates = []string{"/Applications/Claude.app/Contents/Resources",
+			filepath.Join(e.HomeDir, "Applications", "Claude.app", "Contents", "Resources")}
+	case "windows":
+		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+			candidates = append(candidates,
+				filepath.Join(local, "Programs", "claude-desktop", "resources"),
+				filepath.Join(local, "AnthropicClaude", "resources"))
+		}
+		if pf := os.Getenv("ProgramFiles"); pf != "" {
+			candidates = append(candidates, filepath.Join(pf, "Claude Desktop", "resources"),
+				filepath.Join(pf, "Claude", "resources"))
+		}
+	default:
+		candidates = []string{"/opt/Claude/resources", "/usr/lib/claude/resources",
+			"/usr/share/claude/resources"}
+	}
+	for _, c := range candidates {
+		if st, err := os.Stat(c); err == nil && st.IsDir() {
+			return c
+		}
+	}
+	return ""
+}
+
+// claudeZhConfigPath 是用户 config.json（locale 所在）。
+func (e *Engine) claudeZhConfigPath() string {
+	mainDir, _ := e.claudeDesktopDirs()
+	return filepath.Join(mainDir, "config.json")
+}
+
+func (e *Engine) claudeZhBackupDir() string {
+	return filepath.Join(e.BackupDir(), "claude-desktop-zh")
+}
+
+// claudeDesktopRunning 探测 Claude 桌面端是否运行中（测试可注入）。
+func (e *Engine) claudeDesktopRunning() bool {
+	if e.ClaudeRunningOverride != nil {
+		return *e.ClaudeRunningOverride
+	}
+	var out []byte
+	var err error
+	if runtime.GOOS == "windows" {
+		out, err = exec.Command("tasklist", "/FI", "IMAGENAME eq Claude.exe").Output()
+		return err == nil && strings.Contains(string(out), "Claude.exe")
+	}
+	out, err = exec.Command("pgrep", "-f", "Claude.app/Contents/MacOS|claude-desktop|/opt/Claude").Output()
+	return err == nil && len(strings.TrimSpace(string(out))) > 0
+}
+
+// ClaudeZhStatus 查询汉化状态。
+func (e *Engine) ClaudeZhStatus() ClaudeZhStatus {
+	res := e.claudeZhResourcesDir()
+	st := ClaudeZhStatus{Installed: res != "", Running: e.claudeDesktopRunning()}
+	if !st.Installed {
+		st.Message = "未检测到 Claude 桌面端，安装后回来点一键汉化"
+		return st
+	}
+	_, zhErr := os.Stat(filepath.Join(res, "ion-dist", "i18n", "zh-CN.json"))
+	locale := ""
+	if m, err := readJSONMap(e.claudeZhConfigPath()); err == nil {
+		locale, _ = m["locale"].(string)
+	}
+	st.Applied = zhErr == nil && locale == "zh-CN"
+	if st.Applied {
+		st.Message = "已汉化（轻量补丁）。Claude 升级后若变回英文，重新点一键汉化即可"
+	} else {
+		st.Message = "未汉化。点一键汉化自动完成，重启 Claude 桌面端生效"
+	}
+	if st.Running {
+		st.Message += "；Claude 正在运行，应用/还原前请先完全退出"
+	}
+	return st
+}
+
+func (e *Engine) fetchClaudeZhResource(ctx context.Context, name string) ([]byte, error) {
+	base := ClaudeZhResourceBase
+	if v := os.Getenv("TOKEN_HELPER_CLAUDE_ZH_BASE"); v != "" {
+		base = strings.TrimRight(v, "/")
+	}
+	// 本机缓存：下发成功后缓存，离线可重跑；缓存带署名文件。
+	cacheDir := filepath.Join(e.AppDir, "claude-zh-resources")
+	cachePath := filepath.Join(cacheDir, name)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/"+name, nil)
+	if err != nil {
+		return nil, err
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		if data, rerr := os.ReadFile(cachePath); rerr == nil {
+			return data, nil
+		}
+		return nil, fmt.Errorf("下载中文翻译资源失败（%s），请检查网络后重试", name)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		if data, rerr := os.ReadFile(cachePath); rerr == nil {
+			return data, nil
+		}
+		return nil, fmt.Errorf("下载中文翻译资源失败（%s，HTTP %d）", name, resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(data) {
+		return nil, fmt.Errorf("中文翻译资源 %s 不是有效 JSON，已中止", name)
+	}
+	_ = os.MkdirAll(cacheDir, 0o700)
+	_ = writeFileAtomic(cachePath, data, 0o600)
+	_ = writeFileAtomic(filepath.Join(cacheDir, "THIRD-PARTY-NOTICE.txt"), []byte(claudeZhNotice), 0o600)
+	return data, nil
+}
+
+// mergeZhWithEn 以 en-US 为底合并中文翻译：新版本新增未译 key 回退英文。
+func mergeZhWithEn(enPath string, zh []byte) []byte {
+	var zhMap map[string]any
+	if err := json.Unmarshal(zh, &zhMap); err != nil {
+		return zh
+	}
+	enData, err := os.ReadFile(enPath)
+	if err != nil {
+		return zh
+	}
+	var enMap map[string]any
+	if err := json.Unmarshal(enData, &enMap); err != nil {
+		return zh
+	}
+	for k, v := range enMap {
+		if _, ok := zhMap[k]; !ok {
+			zhMap[k] = v
+		}
+	}
+	out, err := json.Marshal(zhMap)
+	if err != nil {
+		return zh
+	}
+	return out
+}
+
+type claudeZhManifest struct {
+	Files []struct {
+		Path       string `json:"path"`
+		Existed    bool   `json:"existed"`
+		BackupFile string `json:"backupFile,omitempty"`
+	} `json:"files"`
+	PrevLocale string `json:"prevLocale"`
+}
+
+// backupClaudeZhFile 首次修改前备份（已有清单不覆盖原始快照）。
+func (e *Engine) claudeZhManifest() (*claudeZhManifest, error) {
+	p := filepath.Join(e.claudeZhBackupDir(), "manifest.json")
+	data, err := os.ReadFile(p)
+	if err == nil {
+		var m claudeZhManifest
+		if json.Unmarshal(data, &m) == nil {
+			return &m, nil
+		}
+	}
+	return &claudeZhManifest{}, nil
+}
+
+func (e *Engine) saveClaudeZhManifest(m *claudeZhManifest) error {
+	dir := e.claudeZhBackupDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	raw, _ := json.MarshalIndent(m, "", "  ")
+	return writeFileAtomic(filepath.Join(dir, "manifest.json"), raw, 0o600)
+}
+
+func (e *Engine) backupClaudeZh(m *claudeZhManifest, path string) error {
+	for _, f := range m.Files {
+		if f.Path == path {
+			return nil
+		}
+	}
+	entry := struct {
+		Path       string `json:"path"`
+		Existed    bool   `json:"existed"`
+		BackupFile string `json:"backupFile,omitempty"`
+	}{Path: path}
+	if data, err := os.ReadFile(path); err == nil {
+		entry.Existed = true
+		entry.BackupFile = fmt.Sprintf("original-%d-%s", len(m.Files), filepath.Base(path))
+		if err := os.MkdirAll(e.claudeZhBackupDir(), 0o700); err != nil {
+			return err
+		}
+		if err := writeFileAtomic(filepath.Join(e.claudeZhBackupDir(), entry.BackupFile), data, 0o600); err != nil {
+			return err
+		}
+	}
+	m.Files = append(m.Files, entry)
+	return nil
+}
+
+var langListRe = regexp.MustCompile(`(\[\s*"(?:en-US|en)"(?:\s*,\s*"[a-zA-Z-]{2,10}")*\s*\])`)
+
+// patchLanguageWhitelist 在前端 bundle 里把 zh-CN 加入语言白名单数组。
+// 找不到可识别数组时不报错：locale 已设为 zh-CN，多数版本仍生效，
+// 报告里如实提示覆盖程度。返回实际修补的文件路径。
+func (e *Engine) patchLanguageWhitelist(m *claudeZhManifest, resDir string) (string, error) {
+	roots := []string{filepath.Join(resDir, "ion-dist"), resDir}
+	seen := map[string]bool{}
+	for _, root := range roots {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, en := range entries {
+			if en.IsDir() || !strings.HasSuffix(en.Name(), ".js") {
+				continue
+			}
+			p := filepath.Join(root, en.Name())
+			if seen[p] {
+				continue
+			}
+			seen[p] = true
+			data, err := os.ReadFile(p)
+			if err != nil || len(data) > 64<<20 {
+				continue
+			}
+			s := string(data)
+			if strings.Contains(s, `"zh-CN"`) {
+				return p, nil // 已在白名单
+			}
+			loc := langListRe.FindStringIndex(s)
+			if loc == nil {
+				continue
+			}
+			list := s[loc[0]:loc[1]]
+			if !strings.Contains(list, "en-US") && !strings.Contains(list, `"en"`) {
+				continue
+			}
+			patched := strings.TrimSuffix(list, "]") + `,"zh-CN"]`
+			if err := e.backupClaudeZh(m, p); err != nil {
+				return "", err
+			}
+			if err := writeFileAtomic(p, []byte(s[:loc[0]]+patched+s[loc[1]:]), 0o644); err != nil {
+				return "", err
+			}
+			return p, nil
+		}
+	}
+	return "", nil
+}
+
+// ApplyClaudeZh 一键汉化（轻量补丁）。
+func (e *Engine) ApplyClaudeZh(ctx context.Context) (*ApplyResult, error) {
+	res := e.claudeZhResourcesDir()
+	if res == "" {
+		return nil, fmt.Errorf("未检测到 Claude 桌面端，请先安装官方客户端")
+	}
+	if e.claudeDesktopRunning() {
+		return nil, fmt.Errorf("Claude 桌面端正在运行，请先完全退出（包括托盘/菜单栏图标），再点一键汉化")
+	}
+	frontend, err := e.fetchClaudeZhResource(ctx, "frontend-zh-CN.json")
+	if err != nil {
+		return nil, err
+	}
+	desktop, err := e.fetchClaudeZhResource(ctx, "desktop-zh-CN.json")
+	if err != nil {
+		return nil, err
+	}
+	m, _ := e.claudeZhManifest()
+	i18nDir := filepath.Join(res, "ion-dist", "i18n")
+	targets := []struct {
+		path string
+		data []byte
+	}{
+		{filepath.Join(i18nDir, "zh-CN.json"), mergeZhWithEn(filepath.Join(i18nDir, "en-US.json"), frontend)},
+		{filepath.Join(res, "zh-CN.json"), mergeZhWithEn(filepath.Join(res, "en-US.json"), desktop)},
+	}
+	for _, t := range targets {
+		if err := e.backupClaudeZh(m, t.path); err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(t.path), 0o755); err != nil {
+			return nil, err
+		}
+		if err := writeFileAtomic(t.path, t.data, 0o644); err != nil {
+			return nil, fmt.Errorf("写入中文资源失败（可能需要管理员权限）: %w", err)
+		}
+	}
+	whitelistFile, err := e.patchLanguageWhitelist(m, res)
+	if err != nil {
+		return nil, err
+	}
+	// config locale=zh-CN（合并保留其他设置）
+	cfgPath := e.claudeZhConfigPath()
+	cfg, _ := readJSONMap(cfgPath)
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	if m.PrevLocale == "" {
+		if prev, _ := cfg["locale"].(string); prev != "" && prev != "zh-CN" {
+			m.PrevLocale = prev
+		}
+	}
+	if err := e.backupClaudeZh(m, cfgPath); err != nil {
+		return nil, err
+	}
+	cfg["locale"] = "zh-CN"
+	raw, _ := json.MarshalIndent(cfg, "", "  ")
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		return nil, err
+	}
+	if err := writeFileAtomic(cfgPath, raw, 0o600); err != nil {
+		return nil, err
+	}
+	if err := e.saveClaudeZhManifest(m); err != nil {
+		return nil, err
+	}
+	msg := "Claude 桌面端已汉化，重新打开 Claude 即可看到中文界面（主窗口/侧边栏/设置；系统菜单与在线页面可能仍为英文）。Claude 升级后若变回英文，回来重新点一键汉化"
+	if whitelistFile == "" {
+		msg += "。注：未找到语言白名单数组，已直接设置中文语言，若未生效请反馈 Claude 版本"
+	}
+	return &ApplyResult{Tool: "claude-desktop-zh", ConfigPath: res, Message: msg}, nil
+}
+
+// RestoreClaudeZh 一键还原汉化（逐字恢复备份、删除新增中文文件）。
+func (e *Engine) RestoreClaudeZh() (*ApplyResult, error) {
+	if e.claudeDesktopRunning() {
+		return nil, fmt.Errorf("Claude 桌面端正在运行，请先完全退出，再点一键还原")
+	}
+	m, err := e.claudeZhManifest()
+	if err != nil || len(m.Files) == 0 {
+		return nil, fmt.Errorf("没有汉化备份可还原（可能尚未汉化）")
+	}
+	for _, f := range m.Files {
+		if f.Existed {
+			data, err := os.ReadFile(filepath.Join(e.claudeZhBackupDir(), f.BackupFile))
+			if err != nil {
+				return nil, fmt.Errorf("备份文件丢失：%s", f.BackupFile)
+			}
+			if err := writeFileAtomic(f.Path, data, 0o644); err != nil {
+				return nil, err
+			}
+		} else {
+			_ = os.Remove(f.Path)
+		}
+	}
+	_ = os.RemoveAll(e.claudeZhBackupDir())
+	return &ApplyResult{Tool: "claude-desktop-zh", Message: "已还原为汉化前的原始状态，重新打开 Claude 生效"}, nil
+}

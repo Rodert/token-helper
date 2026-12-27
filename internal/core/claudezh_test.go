@@ -1,0 +1,88 @@
+package core
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestClaudeZhApplyRestore(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch filepath.Base(r.URL.Path) {
+		case "frontend-zh-CN.json":
+			_, _ = w.Write([]byte(`{"newChat":"新建对话"}`))
+		case "desktop-zh-CN.json":
+			_, _ = w.Write([]byte(`{"quit":"退出"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("TOKEN_HELPER_CLAUDE_ZH_BASE", srv.URL)
+
+	home := t.TempDir()
+	res := filepath.Join(home, "Claude.app", "Contents", "Resources")
+	i18n := filepath.Join(res, "ion-dist", "i18n")
+	if err := os.MkdirAll(i18n, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(i18n, "en-US.json"), []byte(`{"newChat":"New Chat","extra":"Extra"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(res, "en-US.json"), []byte(`{"quit":"Quit"}`), 0o644)
+	bundle := filepath.Join(res, "ion-dist", "index.js")
+	origBundle := `var langs=["en-US","de-DE"];`
+	_ = os.WriteFile(bundle, []byte(origBundle), 0o644)
+
+	running := false
+	e := &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper"),
+		ClaudeDesktopDir: home, ClaudeZhResourcesDir: res, ClaudeRunningOverride: &running}
+	// config 原有 locale=en-US 与其他设置
+	cfgPath := e.claudeZhConfigPath()
+	_ = os.MkdirAll(filepath.Dir(cfgPath), 0o700)
+	_ = os.WriteFile(cfgPath, []byte(`{"locale":"en-US","keep":1}`), 0o600)
+
+	if st := e.ClaudeZhStatus(); !st.Installed || st.Applied {
+		t.Fatalf("status before: %+v", st)
+	}
+	if _, err := e.ApplyClaudeZh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	zh, _ := os.ReadFile(filepath.Join(i18n, "zh-CN.json"))
+	if !strings.Contains(string(zh), "新建对话") || !strings.Contains(string(zh), `"extra":"Extra"`) {
+		t.Fatalf("merged zh: %s", zh)
+	}
+	b, _ := os.ReadFile(bundle)
+	if !strings.Contains(string(b), `"zh-CN"`) {
+		t.Fatalf("whitelist: %s", b)
+	}
+	cfg, _ := readJSONMap(cfgPath)
+	if cfg["locale"] != "zh-CN" || cfg["keep"] == nil {
+		t.Fatalf("config: %v", cfg)
+	}
+	if st := e.ClaudeZhStatus(); !st.Applied {
+		t.Fatalf("status after: %+v", st)
+	}
+	// 运行中拒绝
+	running = true
+	if _, err := e.RestoreClaudeZh(); err == nil {
+		t.Fatal("running should refuse restore")
+	}
+	running = false
+	if _, err := e.RestoreClaudeZh(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(i18n, "zh-CN.json")); !os.IsNotExist(err) {
+		t.Fatal("zh file should be removed")
+	}
+	b, _ = os.ReadFile(bundle)
+	if string(b) != origBundle {
+		t.Fatalf("bundle restored: %s", b)
+	}
+	cfg, _ = readJSONMap(cfgPath)
+	if cfg["locale"] != "en-US" {
+		t.Fatalf("locale restored: %v", cfg)
+	}
+}

@@ -9,7 +9,7 @@ export interface NodeInfo { name: string; baseUrl: string; custom: boolean }
 export interface PingResult { baseUrl: string; reachable: boolean; latencyMs: number; status: number; error?: string }
 export interface TestResult { ok: boolean; status: number; ttftMs: number; protocol: string; message: string }
 export interface ApplyResult { tool: string; configPath: string; backupPath?: string; message: string }
-export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; authPath?: string; username?: string; keepBridgeOnClose: boolean; bridgeEnabled?: boolean; toolKeysMasked?: Record<string, string>; secretBackend?: string; secretWarning?: string }
+export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; authPath?: string; username?: string; keepBridgeOnClose: boolean; bridgeEnabled?: boolean; toolKeysMasked?: Record<string, string>; toolModels?: Record<string, string>; secretBackend?: string; secretWarning?: string }
 export interface GrokDesktopStatus { installed: boolean; version: string; strategy: string; patched: boolean; backend: string; lastRequestAt: string; message: string }
 export interface BridgeStatus { running: boolean; port: number; baseUrl: string; upstream: string; model: string; token: string; message: string }
 export interface AccountInfo { userId: number; username: string; quota: number; usedQuota: number; quotaPerUnit: number; balanceUsd: number; balance: number; used: number; currencySymbol: string; displayType: string }
@@ -19,6 +19,7 @@ export interface UpdateInfo { current: string; latest: string; hasUpdate: boolea
 export interface TokenUsageInfo { name: string; balance: number; used: number; unlimited: boolean; accountScope: boolean; currencySymbol: string; displayType: string; quotaPerUnit: number }
 export interface ExchangeResult { apiKey: string; baseUrl: string; model?: string; account?: AccountInfo }
 export interface BrowserLoginStart { url: string; platform: string }
+export interface ClaudeZhStatus { installed: boolean; applied: boolean; running: boolean; message: string }
 
 type AppBindings = Record<string, (...args: unknown[]) => Promise<unknown>>;
 const bindings = (): AppBindings | null =>
@@ -61,6 +62,8 @@ export const api = {
   getSettings: () => call<Settings>("GetSettings", () => ({ baseUrl: "", apiKey: "", model: "", keepBridgeOnClose: true })),
   saveToolKey: (tool: string, key: string) =>
     call<void>("SaveToolKey", () => undefined, tool, key),
+  saveToolModel: (tool: string, model: string) =>
+    call<void>("SaveToolModel", () => undefined, tool, model),
   saveSettings: (baseUrl: string, apiKey: string, model: string) =>
     call<void>("SaveSettings", () => undefined, baseUrl, apiKey, model),
   startBridge: (baseUrl: string, apiKey: string, model: string) =>
@@ -92,4 +95,7 @@ export const api = {
   getVersion: () => call<string>("GetVersion", () => "0.3.0"),
   savePreferences: (keep: boolean, platform: string, authPath: string) =>
     call<void>("SavePreferences", () => undefined, keep, platform, authPath),
+  claudeZhStatus: () => call<ClaudeZhStatus>("GetClaudeZhStatus", () => ({ installed: true, applied: false, running: false, message: "未汉化。点一键汉化自动完成，重启 Claude 桌面端生效" })),
+  applyClaudeZh: () => call<ApplyResult>("ApplyClaudeZh", () => { throw new Error("浏览器预览模式无法汉化"); }),
+  restoreClaudeZh: () => call<ApplyResult>("RestoreClaudeZh", () => { throw new Error("浏览器预览模式无法还原"); }),
 };

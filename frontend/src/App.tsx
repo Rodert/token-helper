@@ -4,15 +4,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LOGO_DATA_URI } from "./logo";
 import { ToolLogoIcon } from "./icons";
-import { api, AccountInfo, BridgeStatus, GrokDesktopStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo } from "./api";
+import { api, AccountInfo, BridgeStatus, ClaudeZhStatus, GrokDesktopStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo } from "./api";
 
 interface LogLine { time: string; text: string; ok: boolean }
 
 const NAV = [
-  { id: "start", label: "开始", icon: "⌂" },
-  { id: "tools", label: "工具", icon: "▦" },
-  { id: "account", label: "账号", icon: "◎" },
+  { id: "start", label: "接入", icon: "⌂" },
+  { id: "custom-tools", label: "工具", icon: "🧰" },
+  { id: "skills", label: "技能广场", icon: "✦" },
   { id: "settings", label: "设置", icon: "⚙" },
+  { id: "logs", label: "使用日志", icon: "☰" },
 ] as const;
 
 const TOOL_DESC: Record<string, string> = {
@@ -26,6 +27,16 @@ const TOOL_DESC: Record<string, string> = {
   "cursor": "双名兼容，自动处理终端与桌面版路径",
 };
 
+
+// 每工具默认模型（2026-12-27 用户定版，与后端 DefaultToolModels 一致）
+const DEFAULT_TOOL_MODELS: Record<string, string> = {
+  "claude-code": "claude-sonnet-5-5", "claude-desktop": "claude-sonnet-5-5",
+  "codex": "gpt-6.2-sol", "gemini-cli": "gemini-4-neon",
+  "deepseek-harness": "deepseek-flash",
+  "workbuddy": "gpt-6.2-sol", "opencode": "gpt-6.2-sol", "cursor": "gpt-6.2-sol",
+};
+const toolModelOf = (toolModels: Record<string, string>, id: string) =>
+  toolModels[id] || DEFAULT_TOOL_MODELS[id] || "gpt-6.2-sol";
 
 function runtimeCall(name: string) {
   const rt = (window as unknown as { runtime?: Record<string, unknown> }).runtime;
@@ -41,7 +52,8 @@ export default function App() {
   const [useCustom, setUseCustom] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
-  const [model, setModel] = useState("");
+  const [model, setModel] = useState("gpt-6.2-sol");
+  const [toolModels, setToolModels] = useState<Record<string, string>>({ ...DEFAULT_TOOL_MODELS });
   const [models, setModels] = useState<string[]>([]);
   const [pings, setPings] = useState<Record<string, PingResult>>({});
   const [busy, setBusy] = useState("");
@@ -73,6 +85,7 @@ export default function App() {
   const [modelsHint, setModelsHint] = useState("");
   const [connTest, setConnTest] = useState<TestResult | null>(null);
   const [keyUsage, setKeyUsage] = useState<TokenUsageInfo | null>(null);
+  const [claudeZh, setClaudeZh] = useState<ClaudeZhStatus | null>(null);
   const lastFetchRef = useRef("");
   const [active, setActive] = useState<string>("start");
   const [theme, setTheme] = useState<"light" | "dark">(() => {
@@ -106,7 +119,8 @@ export default function App() {
         else { setUseCustom(true); setCustomUrl(s.baseUrl); }
       } else if (ns.length > 0) setBaseUrl(ns[0].baseUrl);
       setApiKey(s.apiKey || "");
-      setModel(s.model || "");
+      setModel(s.model || "gpt-6.2-sol");
+      setToolModels({ ...DEFAULT_TOOL_MODELS, ...(s.toolModels || {}) });
       setKeepBridge(s.keepBridgeOnClose !== false);
       setBridgeEnabled(s.bridgeEnabled !== false);
       setToolKeysMasked(new URLSearchParams(window.location.search).get("mockToolKey") === "1"
@@ -124,6 +138,7 @@ export default function App() {
       }
       setBridge(await api.bridgeStatus().catch(() => null));
       setGrokDesktop(await api.grokDesktopStatus().catch(() => null));
+      setClaudeZh(await api.claudeZhStatus().catch(() => null));
       api.accountSelf().then(async (info) => {
         setAccount(info);
         setTokens(await api.listTokens().catch(() => []));
@@ -197,8 +212,23 @@ export default function App() {
     setModelsHint("正在自动拉取模型…");
     const list = await api.fetchModels(base, key);
     setModels(list);
-    if (list.length > 0) setModel((m) => (list.includes(m) ? m : list[0]));
-    setModelsHint(list.length > 0 ? `已自动拉取 ${list.length} 个模型` : "该节点未返回模型，可手动填写模型名");
+    const missing: string[] = [];
+    if (list.length > 0) {
+      setToolModels((prev) => {
+        const next = { ...prev };
+        for (const id of Object.keys(DEFAULT_TOOL_MODELS)) {
+          const cur = toolModelOf(prev, id);
+          if (list.includes(cur)) next[id] = cur;
+          else if (list.includes(DEFAULT_TOOL_MODELS[id])) next[id] = DEFAULT_TOOL_MODELS[id];
+          else { next[id] = list[0]; missing.push(`${id} 默认模型 ${DEFAULT_TOOL_MODELS[id]} 不在列表，已回退 ${list[0]}`); }
+        }
+        return next;
+      });
+      setModel((m) => (list.includes(m) ? m : (list.includes("gpt-6.2-sol") ? "gpt-6.2-sol" : list[0])));
+    }
+    setModelsHint(list.length > 0
+      ? `已自动拉取 ${list.length} 个模型，各工具已按默认模型选中${missing.length ? "；" + missing.join("；") : ""}`
+      : "该节点未返回模型，可手动填写模型名");
     log(`自动拉取到 ${list.length} 个模型`);
   }, [log]);
 
@@ -232,13 +262,13 @@ export default function App() {
   });
 
   const test = (tool: ToolStatus) => run("test-" + tool.id, async () => {
-    const r = await api.testConnection(tool.id, effectiveBase, apiKey.trim(), model.trim());
+    const r = await api.testConnection(tool.id, effectiveBase, apiKey.trim(), toolModelOf(toolModels, tool.id));
     setTests((p) => ({ ...p, [tool.id]: r }));
     log(`${tool.name} 测试（${r.protocol}）：${r.message}`, r.ok);
   });
 
   const apply = (tool: ToolStatus) => run("apply-" + tool.id, async () => {
-    const r = await api.applyTool(tool.id, effectiveBase, apiKey.trim(), model.trim());
+    const r = await api.applyTool(tool.id, effectiveBase, apiKey.trim(), toolModelOf(toolModels, tool.id));
     log(`${tool.name}：${r.message}`);
     await refreshTools();
     if (tool.id === "cursor") {
@@ -350,6 +380,22 @@ export default function App() {
         {t.configured && <p className="meta">{t.currentBase} · {t.currentModel}</p>}
         {t.note && <p className="hint">{t.note}</p>}
         {tr && <div className={`test-result ${tr.ok ? "ok" : "bad"}`}>{tr.ok ? "✓ " : "✗ "}{tr.message}{tr.ttftMs > 0 ? `（首包 ${tr.ttftMs}ms）` : ""}</div>}
+        {t.canApply && (
+          <div className="row" style={{ marginTop: 8 }}>
+            <span className="hint" style={{ whiteSpace: "nowrap" }}>模型</span>
+            {models.length > 0 ? (
+              <select className="input grow" value={toolModelOf(toolModels, t.id)}
+                onChange={(e) => { const v = e.target.value; setToolModels((p) => ({ ...p, [t.id]: v })); api.saveToolModel(t.id, v).catch(() => undefined); }}>
+                {!models.includes(toolModelOf(toolModels, t.id)) && <option value={toolModelOf(toolModels, t.id)}>{toolModelOf(toolModels, t.id)}（默认）</option>}
+                {models.map((m) => <option key={m} value={m}>{m}{m === DEFAULT_TOOL_MODELS[t.id] ? "（默认）" : ""}</option>)}
+              </select>
+            ) : (
+              <input className="input grow" value={toolModelOf(toolModels, t.id)}
+                onChange={(e) => setToolModels((p) => ({ ...p, [t.id]: e.target.value }))}
+                onBlur={(e) => api.saveToolModel(t.id, e.target.value.trim()).catch(() => undefined)} />
+            )}
+          </div>
+        )}
         {t.canApply && (
           <div className="actions">
             <button className={`btn ${t.configured ? "reapply" : "primary"}`} disabled={!ready || busy !== ""} onClick={() => apply(t)}>
@@ -467,9 +513,9 @@ export default function App() {
               <button className="icon-btn" aria-label="关闭帮助" onClick={() => setHelpOpen(false)}>✕</button></div>
             <h4>使用步骤</h4>
             <ol className="guide">
-              <li>在「开始」选节点（高速节点 / 主节点），粘贴 Key，或点左下角「浏览器授权登录」跳网页确认后自动拿 Key。</li>
+              <li>在「接入」选节点（高速节点 / 主节点），粘贴 Key，或点左下角「浏览器授权登录」跳网页确认后自动拿 Key。</li>
               <li>选模型（可先拉取模型列表），需要时点「全部测速」看节点延迟。</li>
-              <li>在「工具」对要用的工具点「一键配置」，重启该工具后生效；可点「测试连通」验证。</li>
+              <li>在「接入」对要用的工具点「一键配置」，重启该工具后生效；可点「测试连通」验证。</li>
               <li>配置错了点「恢复」，回到配置前的原始状态。</li>
             </ol>
             <h4>常见问题</h4>
@@ -494,7 +540,7 @@ export default function App() {
         {NAV.map((n) => (
           <button key={n.id} className={`nav-item ${active === n.id ? "active" : ""}`} onClick={() => scrollTo(n.id)}>
             <span aria-hidden>{n.icon}</span><span>{n.label}</span>
-            {n.id === "tools" && <span className="nav-count">{tools.length || 8}</span>}
+            {n.id === "start" && <span className="nav-count">{tools.length || 8}</span>}
           </button>
         ))}
         <button className={`account-entry ${active === "account" ? "active" : ""}`} onClick={() => scrollTo("account")}>
@@ -586,7 +632,7 @@ export default function App() {
                         {models.map((m) => <option key={m} value={m}>{m}</option>)}
                       </select>
                     ) : (
-                      <input className="input grow" placeholder="模型名，如 gpt-5.6-sol"
+                      <input className="input grow" placeholder="模型名，如 gpt-6.2-sol"
                         value={model} onChange={(e) => setModel(e.target.value)} />
                     )}
                     <button className="btn conn-btn" onClick={connectivityTest} disabled={busy !== "" || !ready}>
@@ -604,7 +650,7 @@ export default function App() {
           </section>
 
           <section id="tools">
-            <div className="section-head"><h2>工具一键配置 ({tools.length || 8})</h2>
+            <div className="section-head"><h2>平台接入一键配置 ({tools.length || 8})</h2>
               <p>{ready ? "点一键配置写入，重启对应工具后生效" : "先选好节点、填好 Key 和模型，按钮才会启用"}</p>
               <span className="spacer" />
               <button className="btn small" onClick={refreshTools} disabled={busy !== ""}>重新探测</button>
@@ -612,6 +658,56 @@ export default function App() {
             {tools.length === 0
               ? <div className="panel empty">正在探测本机工具…</div>
               : <div className="grid">{tools.map(toolCard)}</div>}
+          </section>
+
+          <section id="custom-tools">
+            <div className="section-head"><h2>工具</h2><p>定制化小工具，一键开关、随时还原</p></div>
+            <div className="grid">
+              <div className={`card ${claudeZh?.applied ? "configured" : ""}`}>
+                <div className="card-head">
+                  <ToolLogoIcon id="claude-desktop" name="Claude 桌面端" />
+                  <div className="card-title"><b>Claude 桌面端汉化</b>
+                    <small>轻量补丁：中文界面，不改程序包、不重签名</small></div>
+                  <div className="badges">
+                    {claudeZh?.applied
+                      ? <span className="badge ok">● 已汉化</span>
+                      : claudeZh?.installed
+                        ? <span className="badge ok">● 已检测（未汉化）</span>
+                        : <span className="badge">● 未检测到 Claude</span>}
+                  </div>
+                </div>
+                <p className="hint">{claudeZh?.message || "正在检测 Claude 桌面端…"}</p>
+                <p className="hint">覆盖主窗口、侧边栏、设置与常用对话框；系统菜单与在线页面可能仍为英文。翻译资源来自开源中文包（MIT），应用前自动备份原文件。</p>
+                <div className="actions">
+                  <button className={`btn ${claudeZh?.applied ? "reapply" : "primary"}`}
+                    disabled={busy !== "" || !claudeZh?.installed}
+                    onClick={() => run("claude-zh", async () => {
+                      const r = await api.applyClaudeZh();
+                      log(`Claude 桌面端汉化：${r.message}`);
+                      setClaudeZh(await api.claudeZhStatus().catch(() => claudeZh));
+                    })}>
+                    {busy === "claude-zh" ? "汉化中…" : claudeZh?.applied ? "重新汉化" : "一键汉化"}
+                  </button>
+                  <button className="btn ghost danger" disabled={busy !== "" || !claudeZh?.applied}
+                    onClick={() => { if (window.confirm("还原 Claude 桌面端为汉化前的原始状态？")) void run("claude-zh-restore", async () => {
+                      const r = await api.restoreClaudeZh();
+                      log(`Claude 桌面端汉化：${r.message}`);
+                      setClaudeZh(await api.claudeZhStatus().catch(() => claudeZh));
+                    }); }}>
+                    一键还原
+                  </button>
+                  <button className="btn ghost" disabled={busy !== ""}
+                    onClick={() => run("claude-zh-check", async () => setClaudeZh(await api.claudeZhStatus()))}>
+                    重新检测
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="skills">
+            <div className="section-head"><h2>技能广场</h2><p>画图等各类技能将逐步上架</p></div>
+            <div className="panel empty">技能正在筹备中，敬请期待。后续技能会在这里以卡片形式上架，一键启用。</div>
           </section>
 
           <section id="account">
@@ -687,19 +783,21 @@ export default function App() {
 
           <section id="settings">
             <div className="section-head"><h2>设置</h2></div>
-            <div className="two-col">
-              <div className="panel">
+            <div className="panel">
                 <h3>更新与关于</h3>
                 <p className="hint">token-helper{version ? ` v${version}` : ""} · 有新版本时左上角版本徽标会变橙色，点击即可更新。窗口可拖动缩放，顶部按钮可最大化/全屏。配置写入前自动备份到 <code>~/.token-helper/backups</code>，恢复按钮回到修改前状态。</p>
-              </div>
-              <div className="panel">
+            </div>
+          </section>
+
+          <section id="logs">
+            <div className="section-head"><h2>使用日志</h2><p>本机操作记录，不含明文 Key</p></div>
+            <div className="panel">
                 <h3>操作日志</h3>
                 {logs.length === 0
                   ? <div className="empty">暂无操作</div>
                   : <ul className="logs">{logs.map((l, i) => (
                       <li key={i} className={l.ok ? "" : "bad"}><time>{l.time}</time><span>{l.text}</span></li>
                     ))}</ul>}
-              </div>
             </div>
           </section>
         </div>
