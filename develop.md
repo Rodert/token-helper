@@ -34,6 +34,7 @@ token-helper 是用 [Wails v2](https://wails.io) 构建的桌面应用（Go 后�
 | `nodes.json` | 预置节点列表，应用运行时拉取（见下文） |
 | `docs/ci-workflow.md` | CI workflow 内容与维护规则 |
 | `scripts/package.sh` | 三平台构建与安装包打包脚本（CI 调用） |
+| `scripts/release.sh` | Release 发布脚本：校验和、上传、旧资产自动清理（CI 调用） |
 | `build/appicon.png` | 应用图标（AppImage/安装包用） |
 | `build/windows/installer/` | NSIS 安装包模板（注册 `token-helper://` 协议） |
 | `docs/服务端对接.md` | 网页一键唤起 + 账号登录的服务端规格 |
@@ -120,9 +121,10 @@ bash scripts/package.sh linux/amd64      # AppImage
 
 1. **test** —— 前端构建 + `go vet`/`go test`（Ubuntu 上带 `-tags webkit2_41`）。测试失败不打包。
 2. **build** —— 矩阵：Windows amd64（`windows-latest`）、macOS universal（`macos-latest`，`darwin/universal`）、Linux amd64（`ubuntu-latest` + GTK/WebKit 依赖）。产物为安装包：`token-helper-windows-amd64-installer.exe`（NSIS，注册 `token-helper://` 协议）、`token-helper-macos-universal.dmg`（.app + Applications 快捷方式）、`token-helper-linux-amd64.AppImage`。打包逻辑全部在 `scripts/package.sh`（构建、签名占位、安装包制作），workflow 只调用脚本，改打包不用改 workflow。
-3. **release** —— 附 `SHA256SUMS.txt`，用 `gh` CLI + `GITHUB_TOKEN` 发布（`permissions: contents: write`）：
+3. **release** —— 发布逻辑全部在 `scripts/release.sh`（生成 `SHA256SUMS.txt`、`gh` CLI + `GITHUB_TOKEN` 发布，`permissions: contents: write`），workflow 只调用脚本，改发布不用改 workflow：
    - push `main` → 更新滚动的 **`dev` 预发布**（产物覆盖，说明里写提交号；`dev` tag 本身停在首次创建处）；
-   - push `v*` tag → 创建/更新该 tag 的正式 Release。
+   - push `v*` tag → 创建/更新该 tag 的正式 Release；
+   - 上传后自动清理旧资产：删除 Release 中不在当前产物清单（三个安装包 + `SHA256SUMS.txt`）内的 `token-helper-*` 旧资产（如旧 zip/tar.gz）；非 `token-helper-` 前缀的手动上传文件不动，清理失败只警告不阻塞发布。
 
 Go 版本取自 `go.mod`（`go-version-file`），Node 24，Wails CLI 与 `go.mod` 版本锁定。同一 ref 的并发运行会取消旧的，只打包最新一次推送。
 

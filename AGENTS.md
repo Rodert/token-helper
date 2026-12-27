@@ -7,10 +7,11 @@
 - 每次改动前先同步远端基线（`git pull --rebase` 或核对远端 HEAD），推送前再复查远端 HEAD，禁止基于过期基线推送、禁止强推。
 - 一个批次的任务全部改完再 push，尤其是小任务不要改 10 个文件推 10 次；逐文件推送会反复触发 CI 并取消上一轮打包（2026-12-27 用户定版）。
 - 一个阶段一批次推送；commit message 用英文（2026-12-27 定版，可掺繁体中文但以英文为主）。
+- 每次 push 后，助手要问用户一次是否要打 tag（打 `v*` tag 自动构建正式版 Release）；tag 本身由用户手动打（自动化通道无建 tag 权限），助手只负责提醒询问（2026-12-27 用户定版）。
 - 对外文案英文：README、Release 标题与说明、产物说明、commit message；内部文档 develop.md/visions.md/AGENTS.md 中文保留。
 - 每次推送批次必须在 `visions.md`「变更记录」追加一条（日期、commit 短号、改了什么，日期倒序）。
 - 讨论确认的核心点当轮写进本文件与 `visions.md` 台账并随批次推送，没写进等于没定版；改版同步删旧说法，不留矛盾。
-- CI workflow 文件（`.github/workflows/*`）当前推送通道无 workflows 权限：已由维护者手动添加并更新 `.github/workflows/build.yml`（初版 89aff31，安装包版 26b3766），内容与 `docs/ci-workflow.md` 逐字一致；后续改 CI 两处同步，workflow 文件仍由维护者手动提交，不要混进推送批次，批次也不得删除/覆盖它。打包逻辑在 `scripts/package.sh`，改打包只推脚本即可。
+- CI workflow 文件（`.github/workflows/*`）当前推送通道无 workflows 权限：已由维护者手动添加并更新 `.github/workflows/build.yml`（初版 89aff31，安装包版 26b3766），内容与 `docs/ci-workflow.md` 逐字一致；后续改 CI 两处同步，workflow 文件仍由维护者手动提交，不要混进推送批次，批次也不得删除/覆盖它。打包逻辑在 `scripts/package.sh`、发布逻辑（校验和/发布/旧资产白名单自动清理）在 `scripts/release.sh`，改打包或发布只推脚本即可；Release 中不在当前产物清单内的 `token-helper-*` 旧资产自动删除，非该前缀的手动文件不动。
 
 ## 许可红线
 

@@ -2,7 +2,7 @@
 
 `.github/workflows/build.yml` 已由维护者手动添加到仓库（提交 `89aff31`，推送通道无 workflows 权限，故走手动添加）。
 本文嵌入的 YAML 与仓库内文件**逐字一致**，供对照；要改 CI 时两处同步修改（workflow 文件仍需维护者手动提交）。
-打包逻辑在仓库脚本 `scripts/package.sh` 里，workflow 只调用它——以后改打包方式只改脚本，不用再动 workflow。
+打包逻辑在仓库脚本 `scripts/package.sh`、发布逻辑（校验和、发布、旧资产清理）在 `scripts/release.sh` 里，workflow 只调用脚本——以后改打包或发布方式只改脚本，不用再动 workflow。
 
 ## 触发与发布规则（2026-12-27 定版）
 
@@ -14,6 +14,7 @@
 
 - 三平台安装包：`token-helper-windows-amd64-installer.exe`（NSIS 安装程序，注册 `token-helper://` 协议）、`token-helper-macos-universal.dmg`（Intel + Apple 芯片通用，内含 .app 与 Applications 快捷方式）、`token-helper-linux-amd64.AppImage`，附 `SHA256SUMS.txt` 校验文件。
 - Release 标题与说明为英文（对外文案英文规则）。
+- 发布后自动清理旧资产：`scripts/release.sh` 上传新产物后删除 Release 中不在当前产物清单内的 `token-helper-*` 旧资产（如旧 zip/tar.gz）；非 `token-helper-` 前缀的手动上传文件不动，清理失败只警告不阻塞发布。
 - 测试 job 先跑：前端构建 + `go vet` + `go test`（Linux 带 `webkit2_41` tag 并装 GTK/WebKit 依赖），失败不打包。
 - Linux 构建：ubuntu-latest + `libgtk-3-dev libwebkit2gtk-4.1-dev` + `-tags webkit2_41`（Ubuntu 24.04 起 WebKitGTK 只有 4.1 API）；AppImage 用 appimagetool `--appimage-extract-and-run` 打包（免 FUSE）。
 - Go 版本走 `go-version-file: go.mod`，Wails CLI 锁定 `v2.17.4` 与 go.mod 一致，Node 24。
@@ -36,7 +37,9 @@ name: build
 # Every push to main: run tests -> build Windows / macOS universal / Linux installers -> update the dev pre-release
 # Pushing a v* tag (e.g. v1.0.0): same build, artifacts go to that formal release
 # Can also be triggered manually from the Actions tab (workflow_dispatch)
-# Packaging logic lives in scripts/package.sh; this workflow only calls it.
+# Packaging logic lives in scripts/package.sh and release logic (checksums,
+# publishing, stale-asset cleanup) in scripts/release.sh; this workflow only
+# calls them, so changing either does not require editing this file.
 
 on:
   push:
@@ -143,26 +146,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Generate checksums
-        run: |
-          cd dist
-          sha256sum token-helper-* > SHA256SUMS.txt
-          ls -lh
-      - name: Publish to Release
+      - name: Publish to Release (checksums, upload, stale-asset cleanup)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          NOTES="Automated build from commit $GITHUB_SHA. Downloads: Windows installer (.exe), macOS disk image (.dmg, Intel + Apple silicon), Linux AppImage (chmod +x before running; needs libgtk-3 and libwebkit2gtk-4.1). Builds are not code-signed yet: on Windows click \"More info\" then \"Run anyway\"; on macOS allow the app under System Settings > Privacy & Security."
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            TAG="$GITHUB_REF_NAME"
-            gh release view "$TAG" >/dev/null 2>&1 || \
-              gh release create "$TAG" --title "token-helper $TAG" --notes "$NOTES"
-            gh release upload "$TAG" dist/* --clobber
-            gh release edit "$TAG" --notes "$NOTES"
-          else
-            gh release view dev >/dev/null 2>&1 || \
-              gh release create dev --prerelease --title "token-helper dev build (automated)" --notes "$NOTES"
-            gh release upload dev dist/* --clobber
-            gh release edit dev --title "token-helper dev build (automated)" --notes "$NOTES"
-          fi
+        run: bash scripts/release.sh
 ```

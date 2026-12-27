@@ -33,7 +33,8 @@
 
 | 日期 | Commit | 变更 |
 |---|---|---|
-| 2026-12-27 | 本条提交 | 维护者手动更新 `.github/workflows/build.yml` 至安装包版（`26b3766`）；上一轮 macOS 排队被积压旧轮次取消，本条推送重新触发安装包 CI 验证（Windows 安装程序/Linux AppImage 已在 #9 构建成功，待 macOS DMG 与 dev 预发布更新） |
+| 2026-12-27 | 本条提交 | 发布逻辑抽到 `scripts/release.sh`（校验和/发布/旧资产白名单自动清理，workflow 只调用脚本）；维护者手动更新 workflow 后，dev 预发布旧 zip/tar.gz 资产将被自动清掉。规则新增：每次 push 后助手问用户是否打 `v*` tag 发正式版（tag 用户手动打） |
+| 2026-12-27 | `f2b6546` | 维护者手动更新 `.github/workflows/build.yml` 至安装包版（`26b3766`）；本条推送重新触发安装包 CI，Run #15 全绿，dev 预发布更新为三平台安装包（英文说明） |
 | 2026-12-27 | `a3f821e` | 仓库纪律新增：一个批次全部改完再 push，不逐文件推送（反复触发 CI 取消打包） |
 | 2026-12-27 | `7c0718c`–`00f8325` | 文档定版（README 英文产品页、develop.md 中文）、安装包产物（NSIS/DMG/AppImage + `scripts/package.sh`）、Release 说明英文、逐文件英文 commit 强更新一版 |
 | 2026-12-27 | `79a1f03` | 第二期：Cursor Bridge、账号登录、钥匙串、deeplink、节点下发、更新检查、调试指南 + CI 三平台自动打包文档 |
