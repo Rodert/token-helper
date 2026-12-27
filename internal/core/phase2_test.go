@@ -34,7 +34,7 @@ func TestBridgeProxyAuthStreamAndTools(t *testing.T) {
 
 	e := testEngine(t)
 	st, err := e.StartBridge(BridgeConfig{BaseURL: upstream.URL, APIKey: "sk-real", Model: "m1", Token: "th-token", Port: 0})
-	// Port 0 走默认端口；测试环境可能占用，自动避让后以 st.Port 为准。
+	// Port 0 走固定默认端口 18969。
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestBridgeProxyAuthStreamAndTools(t *testing.T) {
 	resp.Body.Close()
 }
 
-func TestBridgePortAvoidanceAndHotUpdate(t *testing.T) {
+func TestBridgeFixedPortAndHotUpdate(t *testing.T) {
 	up1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"from":1}`) }))
 	defer up1.Close()
 	up2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"from":2}`) }))
@@ -115,13 +115,9 @@ func TestBridgePortAvoidanceAndHotUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e1.StopBridge()
-	st2, err := e2.StartBridge(BridgeConfig{BaseURL: up1.URL, APIKey: "k1", Token: "t1", Port: DefaultBridgePort})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer e2.StopBridge()
-	if st1.Port == st2.Port {
-		t.Fatalf("端口应自动避让: %d %d", st1.Port, st2.Port)
+	// 固定端口：客户端状态库指向 18969，被占时明确报错不避让。
+	if _, err := e2.StartBridge(BridgeConfig{BaseURL: up1.URL, APIKey: "k1", Token: "t1", Port: DefaultBridgePort}); err == nil {
+		t.Fatal("固定端口被占应报错")
 	}
 	// 热更新上游，端口不变
 	st1b, err := e1.StartBridge(BridgeConfig{BaseURL: up2.URL, APIKey: "k2", Token: "t1", Port: DefaultBridgePort})

@@ -29,8 +29,9 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	// Bridge 已降级为实验功能（Grok Build 桌面版经服务器转发够不着
-	// localhost），启动时不再自动拉起；直连公网节点是默认路径。
+	// 本地桥默认开启：已有节点+Key 配置时启动即自动拉起（用户手动
+	// 关过则不拉起）。失败不阻塞界面，卡片状态会如实提示。
+	_, _ = a.engine.AutoStartBridge()
 	if a.pendingDeeplink != "" {
 		runtime.EventsEmit(ctx, "deeplink", a.pendingDeeplink)
 		a.pendingDeeplink = ""
@@ -49,12 +50,12 @@ func (a *App) secondInstance(data options.SecondInstanceData) {
 	}
 }
 
-// beforeClose：开启「关窗口保持 Bridge」且 Bridge 运行中时隐藏窗口不退出。
+// beforeClose：开启「关窗口保持本地桥」且桥运行中时隐藏窗口不退出。
 func (a *App) beforeClose(ctx context.Context) bool {
 	s, _ := a.engine.LoadSettings()
 	if s.KeepBridgeOnClose && a.engine.BridgeStatus().Running {
 		runtime.WindowHide(ctx)
-		return true // 阻止退出，Bridge 后台运行；再次打开应用恢复窗口
+		return true // 阻止退出，本地桥后台运行；再次打开应用恢复窗口
 	}
 	return false
 }
@@ -77,30 +78,71 @@ func (a *App) FetchModels(baseURL, apiKey string) ([]string, error) {
 
 // TestConnection 按工具协议做最小流式连通性测试。
 func (a *App) TestConnection(tool, baseURL, apiKey, model string) core.TestResult {
-	return core.TestConnection(a.ctx, core.ToolID(tool), baseURL, apiKey, model)
+	s, _ := a.engine.LoadSettings()
+	return core.TestConnection(a.ctx, core.ToolID(tool), baseURL, s.ResolveToolKey(core.ToolID(tool), apiKey), model)
+}
+
+// SaveToolKey 保存/清除某工具专属 API Key（空=清除，回退通用 Key）。
+func (a *App) SaveToolKey(tool, key string) error {
+	return a.engine.SaveToolKey(core.ToolID(tool), key)
 }
 
 // ApplyTool 一键配置某工具，并保存本地设置（Key 只存本机 0600 文件）。
 func (a *App) ApplyTool(tool, baseURL, apiKey, model string) (*core.ApplyResult, error) {
-	// Grok Build（原 Cursor）走直连：只保存直连摘要，不再自动启动
-	// 本地 Bridge（桌面版经服务器转发，localhost 大概率连不上）。
+	// 专属 Key 优先，没填则用顶部通用 Key。
+	if s0, err := a.engine.LoadSettings(); err == nil {
+		apiKey = s0.ResolveToolKey(core.ToolID(tool), apiKey)
+	}
 	applyReq := core.ApplyRequest{Tool: core.ToolID(tool), BaseURL: baseURL, APIKey: apiKey, Model: model}
+	if core.ToolID(tool) == core.ToolClaudeDesktop {
+		// 非角色模型经本地桥映射，先确保桥已启动再写入 3P profile。
+		if st, err := a.engine.EnsureBridge(baseURL, apiKey, model); err == nil {
+			applyReq.BridgeToken, applyReq.BridgePort = st.Token, st.Port
+		}
+	}
 	res, err := a.engine.Apply(applyReq)
 	if err != nil {
 		return nil, err
 	}
 	s, _ := a.engine.LoadSettings()
 	s.BaseURL = core.NormalizeBase(baseURL)
-	s.APIKey = apiKey
+	if strings.TrimSpace(s.ToolKeys[tool]) == "" {
+		s.APIKey = apiKey // 专属 Key 不覆盖顶部通用 Key
+	}
 	s.Model = model
 	if err := a.engine.SaveSettings(s); err != nil {
 		return res, fmt.Errorf("配置已写入，但保存本地设置失败: %w", err)
+	}
+	if core.ToolID(tool) == core.ToolClaudeDesktop {
+		res.Message = "Claude 桌面端已配置好，完全退出并重启 Claude 桌面端后生效"
+	}
+	if core.ToolID(tool) == core.ToolCursor && s.BridgeEnabledOrDefault() {
+		// Grok Build 一键配置内部消化差异：终端版已写好（Apply），
+		// 这里自动启动本地桥并修补桌面版指向本地桥（免费/未登录
+		// 同样可用）。桌面版未安装只提示；客户端运行中明确报错，
+		// 终端版配置不受影响，退出客户端后重新一键配置即可。
+		_, warning, err := a.engine.ConfigureGrokBridge(baseURL, apiKey, model)
+		if err != nil {
+			return res, fmt.Errorf("终端版配置已写入；桌面版接入本地桥失败: %w", err)
+		}
+		if warning != "" {
+			res.Message += "。" + warning
+		} else {
+			res.Message += "。桌面版已接入本地桥，重启 Grok Build 后选模型对话"
+		}
 	}
 	return res, nil
 }
 
 // RestoreTool 恢复某工具到 token-helper 修改前的原始配置。
+// Grok Build 额外逐字还原桌面版修补（解除本地拦截、回到官方）并停桥。
 func (a *App) RestoreTool(tool string) (*core.ApplyResult, error) {
+	if core.ToolID(tool) == core.ToolCursor {
+		if err := a.engine.RestoreGrokDesktop(); err != nil {
+			return nil, err
+		}
+		a.engine.StopBridge()
+	}
 	return a.engine.Restore(core.ToolID(tool))
 }
 
@@ -122,9 +164,9 @@ func (a *App) SaveSettings(baseURL, apiKey, model string) error {
 	return a.engine.SaveSettings(s)
 }
 
-// ---- 第二期：实验 Bridge（Grok Build 原 Cursor） / 账号 / deeplink / 更新 ----
+// ---- 本地桥（Grok Build 原 Cursor） / 账号 / deeplink / 更新 ----
 
-// StartBridge 启动实验本地 Bridge（上游为当前节点+Key）。
+// StartBridge 启动本地桥（上游为当前节点+Key）。
 func (a *App) StartBridge(baseURL, apiKey, model string) (*core.BridgeStatus, error) {
 	s, _ := a.engine.LoadSettings()
 	token := s.BridgeToken
@@ -143,11 +185,25 @@ func (a *App) StartBridge(baseURL, apiKey, model string) (*core.BridgeStatus, er
 	return st, nil
 }
 
-// StopBridge 停止 Bridge。
+// StopBridge 停止本地桥。
 func (a *App) StopBridge() *core.BridgeStatus { return a.engine.StopBridge() }
 
-// GetBridgeStatus 查询 Bridge 状态。
+// GetBridgeStatus 查询本地桥状态。
 func (a *App) GetBridgeStatus() *core.BridgeStatus { return a.engine.BridgeStatus() }
+
+// SetBridgeEnabled 本地桥开关（默认开）：关时还原客户端指向官方并停桥，
+// 开时启动桥并修补客户端。客户端运行中还原会报错提示先退出。
+func (a *App) SetBridgeEnabled(enabled bool) (*core.BridgeStatus, error) {
+	return a.engine.SetGrokBridgeEnabled(enabled)
+}
+
+// GetGrokDesktopStatus 桌面版导向状态（版本/策略/是否已修补/桥请求）。
+func (a *App) GetGrokDesktopStatus() core.GrokDesktopStatus {
+	return a.engine.GrokDesktopStatus()
+}
+
+// LaunchGrokBuild 以本地桥导向启动 Grok Build 桌面版。
+func (a *App) LaunchGrokBuild() error { return a.engine.LaunchGrokBuild() }
 
 // Login 账号登录（New API 风格），成功后会话存钥匙串。
 func (a *App) Login(platform, username, password string) (*core.AccountInfo, error) {
@@ -209,7 +265,7 @@ func (a *App) CheckUpdate() *core.UpdateInfo { return core.CheckUpdate(a.ctx) }
 // GetVersion 当前版本。
 func (a *App) GetVersion() string { return core.Version }
 
-// SavePreferences 保存偏好（关窗口保持 Bridge / 平台地址）。
+// SavePreferences 保存偏好（关窗口保持本地桥 / 平台地址）。
 func (a *App) SavePreferences(keepBridgeOnClose bool, platformURL string) error {
 	s, _ := a.engine.LoadSettings()
 	s.KeepBridgeOnClose = keepBridgeOnClose

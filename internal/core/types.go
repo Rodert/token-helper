@@ -4,6 +4,7 @@
 package core
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,7 +67,7 @@ type ApplyRequest struct {
 	BaseURL string `json:"baseUrl"`
 	APIKey  string `json:"apiKey"`
 	Model   string `json:"model"`
-	// Cursor Bridge 专用（可选）：实例令牌与实际端口。
+	// 本地桥专用（可选）：实例令牌与固定端口。
 	BridgeToken string `json:"bridgeToken,omitempty"`
 	BridgePort  int    `json:"bridgePort,omitempty"`
 }
@@ -89,9 +90,14 @@ type Engine struct {
 	// DisableKeyring 为 true 时直接用 0600 文件存密钥（测试/无钥匙串环境）。
 	DisableKeyring bool
 
-	secretBox *secretBox
-	bridge    *Bridge
-	account   *AccountClient
+	// GrokStateDBPath / GrokProcessCheck 可注入（测试用副本库/假进程）。
+	GrokStateDBPath  string
+	GrokAppDir       string // resources/app 路径（测试注入）
+	ClaudeDesktopDir string // Claude 桌面端目录父级（测试注入）
+	GrokProcessCheck func() bool
+	secretBox        *secretBox
+	bridge           *Bridge
+	account          *AccountClient
 }
 
 // NewEngine 按真实用户主目录构造 Engine。
@@ -125,3 +131,5 @@ func MaskKey(k string) string {
 	}
 	return "已配置"
 }
+
+func errUnknownTool(tool ToolID) error { return fmt.Errorf("未知工具: %s", tool) }

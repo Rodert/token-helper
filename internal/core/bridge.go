@@ -1,4 +1,4 @@
-// Cursor local bridge: OpenAI-compatible proxy on 127.0.0.1 with instance-token auth.
+// Grok Build local bridge: simulated backend + OpenAI-compatible proxy.
 package core
 
 import (
@@ -11,34 +11,41 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/http2"
+	"golang.org/x/net/http2/h2c"
 )
 
-// Cursor 本地 Bridge：127.0.0.1 上的 OpenAI 兼容代理。
-// Cursor 的 BYOK（Override OpenAI Base URL）指向 http://127.0.0.1:<port>/v1，
-// API Key 填 Bridge 实例令牌；Bridge 校验令牌后把请求转发到当前节点并
-// 换成真实 Key，流式 SSE、工具调用、图片输入原样透传。
-// 不修补 Cursor 客户端文件（其原生 Agent 协议为 Connect-RPC 私有格式，
-// 修补 state.vscdb/客户端文件风险高且随版本失效，见 docs/调试指南.md）。
+// Grok Build（原 Cursor）本地桥：127.0.0.1 固定端口 18969（客户端
+// state.vscdb 的 storedServerBackendUrl 指向此处，端口必须固定，
+// 见 grokstate.go；联调原型用的 8969 不采用）。
+// 两条协议面共用同一监听：
+//  1. Connect-RPC/h2c 模拟后端（GetMe/AvailableModels/agent Run，
+//     见 grokbridge.go），桌面版免费/未登录套餐同样可用；
+//  2. OpenAI 兼容代理端点（/v1/*，实例令牌校验），兼容旧直连填法。
+// 桥默认开启（应用启动/一键配置时自动启动），设置里可手动关。
 
 const DefaultBridgePort = 18969
 
 // BridgeConfig 是 Bridge 的上游配置，可热更新。
 type BridgeConfig struct {
-	BaseURL string // 上游节点根地址
-	APIKey  string // 上游真实 Key（不回传界面）
-	Model   string // 默认模型（仅展示/配置摘要）
-	Token   string // 实例令牌，Cursor 侧填写
-	Port    int    // 首选端口，0=默认
+	BaseURL string   // 上游节点根地址
+	APIKey  string   // 上游真实 Key（不回传界面）
+	Model   string   // 默认模型
+	Models  []string // 注入客户端选择器的模型列表（空则只用 Model）
+	Token   string   // 实例令牌（注入客户端的本地令牌签名段）
+	Port    int      // 固定端口，0=DefaultBridgePort
 }
 
 // BridgeStatus 是 Bridge 运行状态（不含真实 Key；Token 供用户填入 Cursor）。
 type BridgeStatus struct {
 	Running  bool   `json:"running"`
 	Port     int    `json:"port"`
-	BaseURL  string `json:"baseUrl"`  // Cursor 填的地址 http://127.0.0.1:port/v1
+	BaseURL  string `json:"baseUrl"`  // OpenAI 兼容地址 http://127.0.0.1:port/v1
 	Upstream string `json:"upstream"` // 上游节点
 	Model    string `json:"model"`
 	Token    string `json:"token"`
@@ -47,11 +54,14 @@ type BridgeStatus struct {
 
 // Bridge 是本地代理服务。
 type Bridge struct {
-	mu     sync.Mutex
-	cfg    BridgeConfig
-	server *http.Server
-	ln     net.Listener
-	client *http.Client // 可注入 mock transport
+	mu      sync.Mutex
+	cfg     BridgeConfig
+	server  *http.Server
+	ln      net.Listener
+	client  *http.Client // 可注入 mock transport
+	logPath string
+	log     *bridgeLogger
+	lastReq int64 // unix nano，桥最近一次收到客户端请求
 }
 
 func newBridge() *Bridge {
@@ -71,7 +81,7 @@ func GenerateBridgeToken() string {
 func (e *Engine) StartBridge(cfg BridgeConfig) (*BridgeStatus, error) {
 	cfg.BaseURL = NormalizeBase(cfg.BaseURL)
 	if cfg.BaseURL == "" || cfg.APIKey == "" {
-		return nil, fmt.Errorf("请先选择节点并填写 API Key，再启动 Cursor Bridge")
+		return nil, fmt.Errorf("请先选择节点并填写 API Key，再启动本地桥")
 	}
 	if cfg.Token == "" {
 		cfg.Token = GenerateBridgeToken()
@@ -81,6 +91,7 @@ func (e *Engine) StartBridge(cfg BridgeConfig) (*BridgeStatus, error) {
 	}
 	if e.bridge == nil {
 		e.bridge = newBridge()
+		e.bridge.logPath = filepath.Join(e.AppDir, "logs", "grok-bridge.jsonl")
 	}
 	return e.bridge.start(cfg)
 }
@@ -90,36 +101,27 @@ func (b *Bridge) start(cfg BridgeConfig) (*BridgeStatus, error) {
 	defer b.mu.Unlock()
 	if b.server != nil {
 		b.cfg = cfg // 热更新上游/令牌，端口不变
-		return b.statusLocked("Bridge 已更新上游配置"), nil
+		return b.statusLocked("本地桥已更新上游配置"), nil
 	}
-	var ln net.Listener
-	var err error
-	for p := cfg.Port; p < cfg.Port+50; p++ {
-		ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
-		if err == nil {
-			cfg.Port = p
-			break
-		}
-	}
-	if ln == nil {
-		ln, err = net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			return nil, fmt.Errorf("Bridge 端口监听失败: %w", err)
-		}
-		cfg.Port = ln.Addr().(*net.TCPAddr).Port
+	// 固定端口：客户端状态库指向 127.0.0.1:18969，被占时明确报错，
+	// 不自动避让（避让后客户端会连错端口）。
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", cfg.Port))
+	if err != nil {
+		return nil, fmt.Errorf("本地桥端口 %d 被占用，请关闭占用该端口的程序后重试: %w", cfg.Port, err)
 	}
 	b.cfg = cfg
 	b.ln = ln
-	srv := &http.Server{Handler: http.HandlerFunc(b.handle)}
+	// h2c：Connect-RPC 客户端走 HTTP/2 明文；HTTP/1.1 请求同样兼容。
+	srv := &http.Server{Handler: h2c.NewHandler(http.HandlerFunc(b.handle), &http2.Server{})}
 	b.server = srv
 	go func() { _ = srv.Serve(ln) }()
-	return b.statusLocked("Bridge 已启动"), nil
+	return b.statusLocked("本地桥已启动"), nil
 }
 
 // StopBridge 停止 Bridge。
 func (e *Engine) StopBridge() *BridgeStatus {
 	if e.bridge == nil {
-		return &BridgeStatus{Message: "Bridge 未运行"}
+		return &BridgeStatus{Message: "本地桥未运行"}
 	}
 	return e.bridge.stop()
 }
@@ -134,21 +136,21 @@ func (b *Bridge) stop() *BridgeStatus {
 		b.server = nil
 		b.ln = nil
 	}
-	return &BridgeStatus{Message: "Bridge 已停止"}
+	return &BridgeStatus{Message: "本地桥已停止"}
 }
 
 // BridgeStatus 返回当前状态。
 func (e *Engine) BridgeStatus() *BridgeStatus {
 	if e.bridge == nil {
-		return &BridgeStatus{Message: "Bridge 未运行"}
+		return &BridgeStatus{Message: "本地桥未运行"}
 	}
 	b := e.bridge
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.server == nil {
-		return &BridgeStatus{Message: "Bridge 未运行"}
+		return &BridgeStatus{Message: "本地桥未运行"}
 	}
-	return b.statusLocked("Bridge 运行中")
+	return b.statusLocked("本地桥运行中")
 }
 
 func (b *Bridge) statusLocked(msg string) *BridgeStatus {
@@ -171,9 +173,13 @@ var bridgePaths = map[string]bool{
 	"/v1/models":           true,
 	"/v1/responses":        true,
 	"/v1/embeddings":       true,
+	"/v1/messages":         true, // Anthropic Messages（Claude 桌面映射）
 }
 
 func (b *Bridge) handle(w http.ResponseWriter, r *http.Request) {
+	b.mu.Lock()
+	b.lastReq = time.Now().UnixNano()
+	b.mu.Unlock()
 	cfg := b.config()
 	if !validBridgeHost(r.Host) {
 		http.Error(w, `{"error":{"message":"invalid host"}}`, http.StatusForbidden)
@@ -189,13 +195,16 @@ func (b *Bridge) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !bridgePaths[r.URL.Path] {
+		if b.handleConnect(w, r, cfg) {
+			return
+		}
 		http.Error(w, `{"error":{"message":"not found"}}`, http.StatusNotFound)
 		return
 	}
 	if !validBridgeToken(r, cfg.Token) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"error":{"message":"invalid bridge token: use the token shown in token-helper as the API key in Cursor"}}`))
+		_, _ = w.Write([]byte(`{"error":{"message":"invalid bridge token"}}`))
 		return
 	}
 	b.proxy(w, r, cfg)
@@ -237,6 +246,9 @@ func (b *Bridge) proxy(w http.ResponseWriter, r *http.Request, cfg BridgeConfig)
 	if err != nil {
 		http.Error(w, `{"error":{"message":"read body failed"}}`, http.StatusBadRequest)
 		return
+	}
+	if r.URL.Path == "/v1/messages" && cfg.Model != "" {
+		body = rewriteMessagesModel(body, cfg.Model)
 	}
 	upstream := cfg.BaseURL + r.URL.Path
 	if r.URL.RawQuery != "" {
@@ -288,4 +300,13 @@ func (b *Bridge) proxy(w http.ResponseWriter, r *http.Request, cfg BridgeConfig)
 			return
 		}
 	}
+}
+
+func (b *Bridge) lastRequestAt() time.Time {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.lastReq == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, b.lastReq)
 }

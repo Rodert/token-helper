@@ -14,15 +14,16 @@
 | 日期 | 决策 | 说明 |
 |---|---|---|
 | 2026-12-27 | 本条提交 | 品牌 logo 定版（维护者上传 3 张同设计图至 docs/）：扁平透明版 `Code_Generated_Image (1).png` 为主 logo——应用图标（package.sh 内嵌 512px base64，DMG/NSIS/AppImage 自动生效）、界面左上角、README 顶部、favicon；带阴影版 `Code_Generated_Image.png` 留作展示/社交图；JPG 版留作不支持透明的场景。推送通道不支持二进制改名，三图暂保留原文件名，规范名映射 logo.png/logo-shadow.png/logo.jpg 待维护者网页端改名后同步引用 |
+| 2026-12-27 | 本条提交 | 产品原则定版入 AGENTS：所有工具一键配置零手动（用户不会改才有此工具）、差异内部消化/双名兼容、桥默认开启非实验、版本徽标、配置中心折叠、专属 Key——逐条核对实现一致 |
 | 2026-12-27 | 本条提交 | 工具卡官方 logo（simple-icons CC0：Claude Code/Claude 桌面端/Cursor/DeepSeek/Gemini/OpenCode；@lobehub/icons MIT：OpenAI；WorkBuddy 无可再分发图标源用品牌绿字母标兜底，内嵌 SVG 离线可用）；账号入口移侧边栏左下角（登录后头像/用户名+余额）；右上角帮助问号面板（步骤/FAQ/调试指南）；左上角应用名跟版本号，版本升 0.3.0（core.Version 单一来源，wails.json 同步）；深浅模式截图核查 |
 | 2026-12-27 | 本条提交 | 界面二次简化（导航开始/工具/账号/设置、撤 Grok Build 独立专区回归工具卡、去概览重复、状态条精简）+ 产品原则「差异内部消化，用户无感知」入 AGENTS；Grok Build（原 Cursor）一键配置内部写终端版 ~/.grok/config.toml（合并保留原段、备份恢复、单测）+ 备桌面三件套，套餐锁提示收进卡片面板 |
-| 2026-12-27 | `1583e05` | 界面改版（侧边栏+状态条+卡片网格、深浅色、最大化/全屏）；Cursor 更名 Grok Build（原 Cursor）双名、直连公网节点、Bridge 降级实验 |
+| 2026-12-27 | `1583e05` | 界面改版（侧边栏+状态条+卡片网格、深浅色、最大化/全屏）；Cursor 更名 Grok Build（原 Cursor）双名、直连公网节点（本地桥默认开启见后续决策） |
 | 2026-12-27 | 本条提交 | 界面二次简化（导航精简为开始/工具/账号/设置、去掉概览重复区、状态条只留关键信息）+ 产品原则「工具差异内部消化，用户无感知」写入 AGENTS：Grok Build（原 Cursor）撤独立专区回归工具卡，一键配置内部写终端版 ~/.grok/config.toml 保证可用（不受桌面套餐锁）+ 备桌面三件套，套餐锁等细节收进卡片面板小字；README/调试指南/develop 同步 |
 | 2026-12-26 | 许可证 PolyForm Noncommercial 1.0.0 | README 双语 License 段 + LICENSE 全文；商用需单独书面授权 |
 | 2026-12-26 | 默认自有 API + 预留第三方 | 预置 `ai.chongplus.plus`（高速节点）、`api.chongplus.plus`（主节点）；可填任意第三方 Base URL + Key，界面提示 Key 发往域名 |
 | 2026-12-26 | 节点远程下发启用 | 默认从本仓库 `nodes.json` 拉取（raw.githubusercontent），改仓库文件即更新节点；可覆盖/关闭，失败回退内置 |
 | 2026-12-26 | Key 三种获取方式 | 粘贴 Key + 账号登录自动拿 Key/余额 + 网页一键唤起短码（服务端待对接） |
-| 2026-12-27 | Grok Build 一张卡一键配置（差异内部消化） | Cursor 已改名 Grok Build（2026-11-30）；桌面版 BYOK 经服务器转发够不着 localhost 且免费/Plus 套餐被锁（用户实测弹升级 Premium）。一张「Grok Build（原 Cursor）」卡一键配置：内部写终端版 ~/.grok/config.toml 自定义模型保证可用 + 备桌面三件套复制填写，不拆卡不分叉；Bridge 降级实验、不自动启动；不修补客户端文件 |
+| 2026-12-27 | Grok Build 本地桥默认开启（推翻旧决策） | 用户定版：「配置启动就直接默认把桥开启，用户想关可手动关，不写成实验功能；免费/未登录也要能用」。一张卡一键配置：终端版 ~/.grok/config.toml 保底 + 本地桥 127.0.0.1:18969 默认开启（启动/一键配置自动拉起，开关手动关并还原官方）+ 多策略修补桌面版（bundle JS+校验和、state.vscdb 目标键组合、settings、私有推理 TOML、旧版启动参数）。真机 3.36.4 只改 backend 键被本地拦截零请求，单键不够；拦截绕过组合证据来自公开教程行为，真机验证待日志迭代。恢复原样逐字还原 |
 | 2026-12-27 | 界面改版+二次简化 | 左侧导航（开始/工具/账号/设置）+ 顶部状态条 + 工具卡片网格，深浅色可切换；窗口 1180x780 可缩放/最大化/全屏，宽屏多列自适应（参考 cc-switch/AI-Helper 布局语言，不复制代码）；用户反馈太乱后撤 Grok 独立专区、去概览重复、降信息密度 |
 | 2026-12-26 | Wails v2（Go）+ React/TS | 与 wxbot 同栈；Windows + macOS；简体中文界面 |
 | 2026-12-26 | TOML/.env 定向文本编辑 | 保留注释与顺序，不引入丢注释的序列化库 |
@@ -39,6 +40,7 @@
 
 | 日期 | Commit | 变更 |
 |---|---|---|
+| 2026-12-27 | 本条提交 | Grok Build 本地桥正式集成：默认开启（启动/一键配置自动拉起，手动关还原官方）、固定端口 18969、Connect-RPC/h2c 模拟后端（GetMe/AvailableModels/Run 翻译+工具调用）、多策略修补（bundle JS+product.json 校验和、state.vscdb 目标键快照事务、settings、私有推理 TOML、旧版启动参数）、一键逐字还原、未知端点脱敏日志；modernc.org/sqlite 纯 Go 驱动（+约 4.4MB）；界面删实验文案、版本徽标橙色点击更新（入口只在左上角、底部无检查更新）、配置中心与节点默认折叠（API Key 常显）、每工具专属 Key（折叠输入/无则用通用/脱敏标识）、Claude 桌面一键直写 3P profile（删手动导入）、全工具零手动原则入 AGENTS |
 | 2026-12-27 | 本条提交 | CI 打包提速：test 与 build 并行（release 等两者，单测失败不发布）、test 去 GTK/WebKit apt 只跑 ./internal/...、apt 只剩 Linux build 一次（--no-install-recommends 免 update）、setup-go 缓存、Wails CLI/appimagetool actions/cache、Windows 先查预装 NSIS、package.sh wails build 加 -m -nosyncgomod -skipbindings -trimpath -ldflags "-s -w"、前端 npm ci、paths-ignore 文档类 push 不打包（tag 不受影响）、artifact compression-level 0、release 稀疏检出；新版 workflow 待维护者手动粘贴更新（docs/ci-workflow.md 已同步逐字一致） |
 | 2026-12-27 | 本条提交 | 界面按用户参考图改版（深色海军蓝主视觉/蓝紫渐变选中态/配置中心三步/工具卡副标题与状态徽标/重新配置橙色/绿色连通性测试/左下账号卡余额+累计）；填 API Key 防抖自动拉取全部模型（登录取 Key、切换节点/分组同样触发，失败人话提示）；未登录只凭 Key 查余额（GET /api/usage/token/，优先 user_quota 账户余额、否则令牌额度，查不到静默），与登录路径展示统一 |
 | 2026-12-27 | 本条提交 | 账号登录增强：余额+累计已用按平台币种显示（/api/status quota_display_type，人民币 ¥ 不误标 $）；登录后自动填首个令牌 Key+拉模型直达工具一键配置；令牌分组切换（GET /api/user/self/groups + PUT /api/token/ 保留原有限制字段），切换后刷新模型并提示重新一键配置（Codex 多分组） |
@@ -63,7 +65,7 @@
 
 ## 第二期（2026-12-26 已实现，待真机验证）
 
-- Grok Build（原 Cursor）直连公网节点为主推（桌面版经服务器转发够不着 localhost）；本地 Bridge 降级实验保留：127.0.0.1 OpenAI 兼容代理 + 实例令牌校验，手动启动、不自动拉起。未实现：原生私有协议深度接入/客户端修补（风险高，见调试指南）。
+- Grok Build（原 Cursor）本地桥正式集成（2026-12-27）：默认开启、可手动关、免费/未登录可用；Connect-RPC/h2c 模拟后端 + OpenAI 代理 + 多策略客户端修补 + 一键逐字还原。协议字段为尽力实现，未知端点脱敏日志供真机跟版迭代（见 develop.md 证据等级）。
 - 网页一键唤起：deeplink 解析（拒绝明文 Key 参数）+ 一次性短码换 Key 客户端逻辑；**服务端接口待平台实现**（规格 `docs/服务端对接.md`），协议注册需安装包阶段补（指南有手动方法）。
 - 账号登录自动拿 Key、余额查看（New API 风格接口；验证码/2FA 回退粘贴 Key）。
 - 系统钥匙串存 Key/会话/令牌，失败回退 0600 文件。

@@ -99,6 +99,8 @@ func (e *Engine) Restore(tool ToolID) (*ApplyResult, error) {
 		// 密钥文件（.credentials.yaml）一并恢复到首次修改前。
 		e.restoreExtraBackup(tool, e.dshCredentialsPath())
 	}
+	// 多附加文件（Claude 桌面 3P profile 等）逐字恢复。
+	e.restoreExtraFiles(tool)
 	// 清除快照，下次配置重新记录。
 	_ = os.RemoveAll(filepath.Dir(mp))
 	return &ApplyResult{Tool: tool, ConfigPath: m.ConfigPath, Message: "已恢复到 token-helper 修改前的原始配置"}, nil
@@ -161,4 +163,72 @@ func marshalJSON(v any) ([]byte, error) {
 		return nil, err
 	}
 	return append(data, '\n'), nil
+}
+
+// extraFileRecord 多附加文件快照记录。
+type extraFileRecord struct {
+	Path    string `json:"path"`
+	Existed bool   `json:"existed"`
+	Backup  string `json:"backup,omitempty"`
+}
+
+func (e *Engine) extraFilesManifestPath(tool ToolID) string {
+	return filepath.Join(e.BackupDir(), string(tool), "extra-files.json")
+}
+
+// ensureExtraFilesBackup 首次修改多个附加文件前逐个快照；已有记录不覆盖。
+func (e *Engine) ensureExtraFilesBackup(tool ToolID, paths []string) error {
+	mp := e.extraFilesManifestPath(tool)
+	if _, err := os.Stat(mp); err == nil {
+		return nil
+	}
+	dir := filepath.Dir(mp)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	var records []extraFileRecord
+	for i, path := range paths {
+		rec := extraFileRecord{Path: path}
+		data, err := os.ReadFile(path)
+		switch {
+		case err == nil:
+			rec.Existed = true
+			rec.Backup = fmt.Sprintf("extra-%d", i)
+			if err := writeFileAtomic(filepath.Join(dir, rec.Backup), data, 0o600); err != nil {
+				return err
+			}
+		case os.IsNotExist(err):
+		default:
+			return err
+		}
+		records = append(records, rec)
+	}
+	raw, err := json.MarshalIndent(records, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(mp, append(raw, '\n'), 0o600)
+}
+
+// restoreExtraFiles 逐字恢复多附加文件（原本不存在的删除）。
+func (e *Engine) restoreExtraFiles(tool ToolID) {
+	mp := e.extraFilesManifestPath(tool)
+	raw, err := os.ReadFile(mp)
+	if err != nil {
+		return
+	}
+	var records []extraFileRecord
+	if json.Unmarshal(raw, &records) != nil {
+		return
+	}
+	for _, rec := range records {
+		if rec.Existed {
+			data, err := os.ReadFile(filepath.Join(filepath.Dir(mp), rec.Backup))
+			if err == nil {
+				_ = writeFileAtomic(rec.Path, data, 0o600)
+			}
+		} else {
+			_ = os.Remove(rec.Path)
+		}
+	}
 }

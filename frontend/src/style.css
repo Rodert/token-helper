@@ -181,7 +181,9 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
 .nav-item.active { background: linear-gradient(90deg, #2f6bff, #6d4bd8); color: #fff; font-weight: 600; box-shadow: 0 4px 14px rgba(47,107,255,.35); }
 .nav-count { margin-left: auto; font-size: 11px; padding: 1px 8px; border-radius: 99px; background: var(--surface-2); color: var(--muted); }
 .nav-item.active .nav-count { background: rgba(255,255,255,.22); color: #fff; }
-.brand-ver { background: var(--accent-soft); color: var(--accent); border-radius: 6px; padding: 1px 6px; font-size: 11px; vertical-align: 2px; }
+.brand-ver { background: var(--accent-soft); color: var(--accent); border: none; border-radius: 6px; padding: 1px 6px; font-size: 11px; font-weight: 700; vertical-align: 2px; cursor: pointer; font-family: inherit; }
+.brand-ver:hover { filter: brightness(1.08); }
+.brand-ver.has-update { background: #f97316; color: #fff; }
 .account-entry { align-items: flex-start; background: var(--surface); }
 .account-money { display: block; margin-top: 8px; font-size: 12.5px; line-height: 1.7; color: var(--text); }
 .topbar { background: color-mix(in srgb, var(--surface) 82%, transparent); }
@@ -189,7 +191,11 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
 .start-head { align-items: flex-start; }
 .start-head h2 { font-size: 20px; }
 .start-head p { margin-top: 4px; }
-.config-center h3 { font-size: 15px; margin-bottom: 12px; }
+.config-center h3 { font-size: 15px; margin: 0; }
+.config-toggle { display: flex; align-items: center; gap: 12px; width: 100%; background: none; border: none; padding: 0 0 10px; cursor: pointer; color: var(--text); font-family: inherit; text-align: left; }
+.config-summary { color: var(--muted); font-size: 13px; flex: 1; }
+.config-summary b { color: var(--text); }
+.config-chevron { color: var(--accent); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .step-label { font-size: 13px; font-weight: 600; color: var(--text); margin: 10px 0 8px; }
 .nodes { grid-template-columns: repeat(3, 1fr); }
 .node { background: var(--bg); }
@@ -208,3 +214,5 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
 .card-title small { color: var(--muted); font-size: 11.5px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1180px) { .grid { grid-template-columns: repeat(2, 1fr); } .nodes { grid-template-columns: 1fr; } }
 @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } .account-money { display: none; } }
+
+.tool-key-badge { background: #fef3c7; color: #92400e; }

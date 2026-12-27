@@ -19,14 +19,17 @@ type Settings struct {
 	Model    string `json:"model"`
 	NodesURL string `json:"nodesUrl,omitempty"` // 远程节点列表地址覆盖；"off"=关闭
 
-	PlatformURL       string `json:"platformUrl,omitempty"` // 账号/短码对接的平台地址
-	Username          string `json:"username,omitempty"`
-	KeepBridgeOnClose bool   `json:"keepBridgeOnClose"` // 关窗口不退出，Bridge 后台运行
-	BridgePort        int    `json:"bridgePort,omitempty"`
-	SecretBackend     string `json:"secretBackend,omitempty"`
-	SecretWarning     string `json:"secretWarning,omitempty"`
-	Session           string `json:"-"` // 账号会话凭据（内存传递，存钥匙串）
-	BridgeToken       string `json:"-"` // Bridge 实例令牌（内存传递，存钥匙串）
+	PlatformURL       string            `json:"platformUrl,omitempty"` // 账号/短码对接的平台地址
+	Username          string            `json:"username,omitempty"`
+	KeepBridgeOnClose bool              `json:"keepBridgeOnClose"`       // 关窗口不退出，本地桥后台运行
+	BridgeEnabled     *bool             `json:"bridgeEnabled,omitempty"` // 本地桥开关：nil=默认开启，用户手动关后为 false
+	BridgePort        int               `json:"bridgePort,omitempty"`
+	SecretBackend     string            `json:"secretBackend,omitempty"`
+	SecretWarning     string            `json:"secretWarning,omitempty"`
+	Session           string            `json:"-"`                        // 账号会话凭据（内存传递，存钥匙串）
+	BridgeToken       string            `json:"-"`                        // 本地桥实例令牌（内存传递，存钥匙串）
+	ToolKeys          map[string]string `json:"-"`                        // 各工具专属 API Key（内存传递，逐个存钥匙串）
+	ToolKeysMasked    map[string]string `json:"toolKeysMasked,omitempty"` // 专属 Key 脱敏展示（界面标识用）
 }
 
 const (
@@ -34,6 +37,30 @@ const (
 	secretSession     = "account-session"
 	secretBridgeToken = "bridge-token"
 )
+
+func secretToolKey(tool ToolID) string { return "tool-key-" + string(tool) }
+
+// MaskAPIKey 脱敏展示：只露首尾各 4 位。
+func MaskAPIKey(k string) string {
+	k = strings.TrimSpace(k)
+	if len(k) <= 8 {
+		if k == "" {
+			return ""
+		}
+		return "••••"
+	}
+	return k[:4] + "••••" + k[len(k)-4:]
+}
+
+// ResolveToolKey 专属 Key 优先，没填专属则回退顶部通用 Key。
+func (s *Settings) ResolveToolKey(tool ToolID, fallback string) string {
+	if s != nil {
+		if k := strings.TrimSpace(s.ToolKeys[string(tool)]); k != "" {
+			return k
+		}
+	}
+	return strings.TrimSpace(fallback)
+}
 
 // SecretStore 抽象设置的存取（Engine 实现）。
 type SecretStore interface {
@@ -65,6 +92,14 @@ func (e *Engine) LoadSettings() (*Settings, error) {
 	s.APIKey = box.get(secretAPIKey)
 	s.Session = box.get(secretSession)
 	s.BridgeToken = box.get(secretBridgeToken)
+	s.ToolKeys = map[string]string{}
+	s.ToolKeysMasked = map[string]string{}
+	for _, d := range toolDefs {
+		if k := box.get(secretToolKey(d.id)); k != "" {
+			s.ToolKeys[string(d.id)] = k
+			s.ToolKeysMasked[string(d.id)] = MaskAPIKey(k)
+		}
+	}
 	s.SecretBackend, s.SecretWarning = e.SecretStatus()
 	return s, nil
 }
@@ -79,6 +114,9 @@ func (e *Engine) SaveSettings(s *Settings) error {
 	if s.BridgeToken != "" {
 		box.set(secretBridgeToken, s.BridgeToken)
 	}
+	for tool, k := range s.ToolKeys {
+		box.set(secretToolKey(ToolID(tool)), strings.TrimSpace(k))
+	}
 	return e.saveSettingsFile(s)
 }
 
@@ -88,6 +126,7 @@ func (e *Engine) saveSettingsFile(s *Settings) error {
 	}
 	clone := *s
 	clone.APIKey = "" // 明文 Key 永不进 settings.json
+	clone.ToolKeysMasked = nil
 	clone.SecretBackend = ""
 	clone.SecretWarning = ""
 	data, err := marshalJSON(&clone)
@@ -105,3 +144,18 @@ func (e *Engine) Load() (*Settings, error) { return e.LoadSettings() }
 func (e *Engine) Save(s *Settings) error   { return e.SaveSettings(s) }
 
 var _ SecretStore = (*Engine)(nil)
+
+// SaveToolKey 保存/清除某工具的专属 API Key（空字符串=清除，回退通用 Key）。
+func (e *Engine) SaveToolKey(tool ToolID, key string) error {
+	valid := false
+	for _, d := range toolDefs {
+		if d.id == tool {
+			valid = true
+		}
+	}
+	if !valid {
+		return errUnknownTool(tool)
+	}
+	e.secrets().set(secretToolKey(tool), strings.TrimSpace(key))
+	return nil
+}

@@ -16,13 +16,13 @@ token-helper 是用 [Wails v2](https://wails.io) 构建的桌面应用（Go 后�
 │ internal/core/  全部业务逻辑               │
 │   工具探测与配置写入、备份/恢复、节点列表、  │
 │   模型拉取、连通性测试、账号登录、          │
-│   实验 Bridge、deeplink、密钥存储、更新检查│
+│   本地桥、deeplink、密钥存储、更新检查│
 └─────────────────────────────────────────────┘
 ```
 
 - `main.go` —— Wails 入口、单实例处理、deeplink 参数转发。
 - `app.go` —— 把 core 函数暴露给前端，自身不含业务逻辑。
-- `internal/core/` —— 全部可测逻辑：配置合并/写入、备份/恢复、HTTP 客户端、实验本地 Bridge、密钥存储。
+- `internal/core/` —— 全部可测逻辑：配置合并/写入、备份/恢复、HTTP 客户端、Grok 本地桥与客户端修补、密钥存储。
 
 ## 仓库结构
 
@@ -49,17 +49,25 @@ token-helper 是用 [Wails v2](https://wails.io) 构建的桌面应用（Go 后�
 | 工具 | 配置文件 | 写入内容 |
 |---|---|---|
 | Claude Code | `~/.claude/settings.json` | `env.ANTHROPIC_BASE_URL`、`env.ANTHROPIC_AUTH_TOKEN`、`env.ANTHROPIC_MODEL` |
-| Claude 桌面端 | `~/.token-helper/claude-desktop-gateway.json`（内部生成的导入配置） | `claude_desktop_config.json` 无应用级 Base URL/Key（MCP 用），不误写；自定义端点走 Developer Mode 的 Configure Third-party inference（`inferenceProvider=gateway`、`inferenceGatewayBaseUrl`、`inferenceGatewayApiKey`，网关需 Anthropic Messages `/v1/messages` 流式+工具调用）。一键配置生成可导入配置 + 卡片内一键复制三件套与小字引导；测试连通走 anthropic-messages。 |
+| Claude 桌面端 | `Claude-3p/configLibrary/<uuid>.json` + `_meta.json` + 主/3P `claude_desktop_config.json`（deploymentMode） | 一键直写 3P profile 生效（参考 cc-switch 公开行为）：gateway 平键（inferenceProvider/BaseUrl/ApiKey/AuthScheme/inferenceModels），claude-* 角色模型直连节点、非角色经本地桥 /v1/messages 映射；合并保留 mcpServers/preferences，多文件备份逐字恢复；只提示重启客户端，零手动步骤。 |
 | ChatGPT / Codex | `~/.codex/config.toml` | `model_provider` + `[model_providers.token-helper]`（`base_url` 带 `/v1`、`wire_api = "responses"`、`experimental_bearer_token`）。定向文本编辑，保留注释与其他段落；刻意不用 TOML 序列化库。 |
 | DeepSeek Harness | `$DSH_HOME/profiles/web/cordis.patch.yml`（默认 `~/.dsh`）+ `~/.dsh/.credentials.yaml` | `llm-pi-ai.providers.token-helper`（displayName/apiKeyEnv/api=openai-completions/baseURL 带 `/v1`/models）+ `agent-default-model`；密钥进 `.credentials.yaml` 的 `refs.TOKEN_HELPER_API_KEY`。YAML 定向文本编辑保留已有 provider/段/注释；两个文件都备份、恢复回原样。 |
 | WorkBuddy | `~/.workbuddy/models.json`（兼容旧路径 `~/.workbuddy-ai`） | 托管条目（`token-helper:<model>`）置顶，保留手动添加的模型；数组与对象两种文件形态都处理。 |
 | Gemini CLI | `~/.gemini/.env` | `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL`。定向行编辑，保留其他行。 |
 | OpenCode | `~/.config/opencode/opencode.json` | `provider.token-helper`（`@ai-sdk/openai-compatible`） |
-| Grok Build（原 Cursor） | `~/.grok/config.toml`（终端版主配置）+ `~/.token-helper/cursor_config.json`（桌面三件套摘要，不含真实 Key） | 一张卡一键配置内部消化差异：写终端版自定义模型（`[models] default` + `[model."<id>"]` model/base_url 节点 `/v1`/api_backend=chat_completions/api_key，合并保留 `[cli]`/`[marketplace]`/自加模型，托管段带标记换模型自动清理；TUI 无需 Grok 登录、不受桌面套餐锁）+ 备桌面直连三件套卡片内复制。桌面版 BYOK 经服务器转发够不着 localhost、免费/Plus 被锁需 Premium+，`claude-` 模型走 Anthropic 槽。本地 Bridge 降级实验保留、不自动启动。**永不修补客户端文件**。 |
+| Grok Build（原 Cursor） | `~/.grok/config.toml`（终端版）+ 桌面修补（见下节）+ `~/.token-helper/cursor_config.json`（三件套摘要） | 一张卡一键配置：终端版自定义模型保底 + 本地桥默认开启并修补桌面版（免费/未登录可用），三件套降为辅助小字。 |
+
+## Grok Build 本地桥与客户端修补（2026-12-27 正式集成）
+
+- **默认开启**：应用启动（已有节点+Key）与一键配置 Grok Build 时自动启动；卡片开关可手动关，关闭时逐字还原客户端指向官方并停桥。免费套餐/未登录同样可用（本地账号应答不依赖 Grok 登录）。无实验文案，卡片与其他工具一致。
+- **桥**（`internal/core/bridge.go` + `grokbridge.go`）：127.0.0.1 **固定端口 18969**（联调原型 8969 不采用；被占明确报错不避让，因客户端指向固定地址）。Connect-RPC/h2c 模拟后端：`DashboardService/GetMe` 给可用账号状态、`AvailableModels` 注入用户模型、`agent.v1.AgentService/Run` 双向流翻译到用户节点 OpenAI 兼容上游（流式文本/推理/工具调用）；未知 Connect 端点脱敏记录到 `~/.token-helper/logs/grok-bridge.jsonl`（不记 Key/令牌明文）并回空流。Run 强制实例令牌（注入客户端的本地令牌签名段）；OpenAI 代理端点 `/v1/*` 保留兼容。
+- **导向多策略**（`grokbundle.go` + `grokstate.go`，按 `product.json` 版本探测）：① 修补 `resources/app/out/vs/workbench/workbench.{desktop,glass}.main.js` 内后端地址为本地桥并同步 `product.json` 校验和（SHA-256 base64 去填充）；② `state.vscdb` 目标键组合（`storedServerBackendUrl`、本地 access/refresh 令牌 `iss=cursor-client`、会员类型/状态/邮箱键）只快照目标键、事务写入、绝不整库拷贝（库可达数 GB）；③ 用户 `settings.json` 设 `cursor.general.disableHttp2=true`、`http.proxySupport=on`；④ 3.34+ 写私有推理 TOML（`~/.token-helper/grok-build-private-inference.toml`，responses 后端指向桥 `/v1`）；⑤ ≤3.33 启动客户端带 `--test-backend-url` + `MOLTEN_GLASS_BACKEND_URL`。客户端运行中拒绝修补/还原并提示先退出；任一步失败回滚；「恢复原样」逐字还原全部（含无快照时移除可识别注入，解除本地拦截）。
+- **sqlite 驱动**：`modernc.org/sqlite` 纯 Go 无 CGO，三平台交叉编译不改 CI；实测 stripped 二进制增量约 +4.4MB（darwin/arm64 1.1MB→5.5MB，windows/amd64、darwin/amd64 均可交叉编译）。不用系统 sqlite3（Windows 无自带）。
+- **证据等级**：只改 `storedServerBackendUrl` 被本地拦截（「已切换到其他服务器」、零请求）为 3.36.4 真机实测；bundle JS+校验和+state+settings 组合来自 AI-Helper 公开教程行为描述（v1.0.97，2026-12-23），启动参数失效版本线来自公开 issue/README（3.32 renderer 收不到、3.34+ 忽略，来源间有出入），私有推理 AdmitRun 权益校验为 3.35+ 公开报告。**本实现尚未真机验证绕过拦截**：协议字段号为尽力猜测，靠脱敏日志迭代跟版；界面如实提示拦截时恢复原样，不宣称可用。跟版维护：客户端更新覆盖 bundle 修补后重新一键配置；条款风险界面小字明示。
 
 ## Key 处理与安全规则
 
-- Key、账号会话与 Bridge 令牌优先存**系统钥匙串**（`zalando/go-keyring`：macOS Keychain / Windows 凭据管理器 / Linux Secret Service）。钥匙串不可用时回退 `~/.token-helper/secrets.json`（`0600`）并在界面提示。`~/.token-helper/settings.json` 永不含明文 Key；旧版明文 Key 自动迁移进钥匙串并清除。
+- Key、账号会话与本地桥令牌优先存**系统钥匙串**（`zalando/go-keyring`：macOS Keychain / Windows 凭据管理器 / Linux Secret Service）。钥匙串不可用时回退 `~/.token-helper/secrets.json`（`0600`）并在界面提示。`~/.token-helper/settings.json` 永不含明文 Key；旧版明文 Key 自动迁移进钥匙串并清除。
 - Key 永不出现在日志、错误信息与探测结果中；上游错误回显 Key 时，展示前必须抹除。
 - 节点测速**不带 Key**。连通性测试按工具协议发一条最小流式请求（Anthropic Messages / OpenAI Responses / Chat Completions）并返回首包耗时——消耗极少量真实额度。
 - 账号登录或网页唤起拿到的 Key 只发往该平台自有域名。填写自定义第三方端点时，界面明确提示 Key 将发往的域名。
@@ -114,7 +122,7 @@ bash scripts/package.sh linux/amd64      # AppImage
 
 - 推送前 `go test ./...`、`go vet ./...` 与前端构建（`npm run build`，含 `tsc`）必须全过。
 - 配置合并/备份恢复、各工具格式、模型拉取与连通性测试必须有 **mock 上游**单元测试。开发与自动化测试禁止用真实 Key 发付费请求。
-- 已覆盖边界：配置损坏（JSON/TOML）、只读文件、无备份恢复、节点地址规范化、deeplink 携带明文 Key、Bridge 未授权请求、Key 不泄露、钥匙串回退、远程节点校验与回退、版本比较。
+- 已覆盖边界：配置损坏（JSON/TOML）、只读文件、无备份恢复、节点地址规范化、deeplink 携带明文 Key、本地桥未授权请求、Grok 修补/还原逐字、帧编解码、Run 翻译 mock、默认开/手动关状态机、Key 不泄露、钥匙串回退、远程节点校验与回退、版本比较。
 - Windows/macOS 打包与真实客户端效果只能在对应系统验证（清单见 `docs/调试指南.md`）。没在真机跑过，不许声称该平台打包可用。
 
 ## CI 与发布

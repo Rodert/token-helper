@@ -441,10 +441,11 @@ func (e *Engine) applyOpenCode(path string, req ApplyRequest) error {
 // applyCursor 一键配置 Grok Build（原 Cursor）：与其他工具同一动作，
 // 内部消化差异——写终端版 ~/.grok/config.toml 自定义模型保证可用
 // （TUI 无需 Grok 登录、不受桌面套餐锁，官方 11-custom-models 格式），
-// 同时把桌面版直连三件套摘要备好（界面卡片内一键复制填写）。
+// 同时备好桌面版三件套摘要（辅助小字复制）。桌面版本地桥修补由
+// ConfigureGrokBridge 在一键配置时内部完成（默认开启、可手动关、
+// 免费/未登录可用，见 grokbundle.go/grokstate.go）。
 // 合并写入保留原有 [cli]/[marketplace] 等段与用户自加模型；
 // 写前备份/恢复走通用机制（主配置即终端版 config.toml）。
-// 不修补 Grok Build 客户端文件。
 func (e *Engine) applyCursor(path string, req ApplyRequest) error {
 	raw, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -466,11 +467,11 @@ func (e *Engine) applyCursor(path string, req ApplyRequest) error {
 	}
 	// 桌面版三件套摘要（不含真实 Key）：界面复制引导用。
 	m := map[string]any{
-		"mode":     "direct",
+		"mode":     "local-bridge",
 		"baseUrl":  strings.TrimRight(req.BaseURL, "/") + "/v1",
 		"upstream": req.BaseURL,
 		"model":    req.Model,
-		"note":     "Grok Build 设置 → Models → API Keys：填 OpenAI API Key 并打开 Use OpenAI API Key；开启 Override OpenAI Base URL 填 baseUrl；Add Custom Model 填 model，关 Auto 手选模型。免费/Plus 套餐桌面版自带 Key 会被锁，需 Premium+；终端版已由 token-helper 写好配置，不受套餐锁。",
+		"note":     "桌面版默认经本地桥使用你的 API（免费/未登录可用），一键配置自动修补、恢复原样可完全还原。辅助直连三件套：Grok Build 设置 → Models → API Keys 填 OpenAI API Key 并打开 Use OpenAI API Key；开启 Override OpenAI Base URL 填 baseUrl；Add Custom Model 填 model。",
 	}
 	if req.BridgeToken != "" {
 		port := req.BridgePort

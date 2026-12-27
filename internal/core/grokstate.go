@@ -1,0 +1,398 @@
+// Grok Build desktop state.vscdb patch/restore (target keys only).
+package core
+
+// 修补 Grok Build（原 Cursor）桌面客户端本地状态 state.vscdb：
+// 只动目标键、事务写入、只快照目标键原值（绝不整库拷贝，库可达
+// 数 GB）、失败回滚、「恢复原样」逐字还原（含缺失键删除、blob 原样）。
+//
+// sqlite 驱动选 modernc.org/sqlite：纯 Go 无 CGO，三平台交叉编译
+// （含 macOS universal）不用改 CI 工具链；代价是二进制体积增加
+// （约 +10MB 量级，见 develop.md 实测）。不调用系统 sqlite3：
+// Windows 无自带 sqlite3，兜底路径不可靠。
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// ErrGrokDesktopNotFound 桌面版状态库不存在（未安装或路径变化）。
+var ErrGrokDesktopNotFound = errors.New("未找到 Grok Build 桌面版状态库")
+
+// ErrGrokClientRunning 客户端运行中，拒绝修补/还原（防锁与回写覆盖）。
+var ErrGrokClientRunning = errors.New("Grok Build 正在运行，请先完全退出 Grok Build，再重新一键配置")
+
+// grokPatchKeys 修补目标键全集：后端指向 + 本地账号/套餐状态。
+// storedServerBackendUrl / stripeMembershipType 为用户真机实测键名
+// （2026-12-27，Cursor 3.36.4，free 套餐）；其余为公开 changelog
+// 事实中的账号键。模型状态键未公开确认，模型注入走桥的
+// AvailableModels 应答，未知项靠真机日志迭代。
+var grokPatchKeys = []string{
+	"cursorAuth/storedServerBackendUrl",
+	"cursorAuth/accessToken",
+	"cursorAuth/refreshToken",
+	"cursorAuth/stripeMembershipType",
+	"cursorAuth/stripeMembershipAuthId",
+	"cursorAuth/stripeSubscriptionStatus",
+	"cursorAuth/cachedEmail",
+}
+
+// grokPatchValues 指向本地桥的修补值。本地令牌不含真实 Key；
+// 套餐状态给可用值，使免费/未登录用户不被套餐锁挡住。
+func grokPatchValues(instanceToken string, port int) map[string]string {
+	if port <= 0 {
+		port = DefaultBridgePort
+	}
+	return map[string]string{
+		"cursorAuth/storedServerBackendUrl":   fmt.Sprintf("http://127.0.0.1:%d", port),
+		"cursorAuth/accessToken":              localAccountToken(instanceToken, "access"),
+		"cursorAuth/refreshToken":             localAccountToken(instanceToken, "refresh"),
+		"cursorAuth/stripeMembershipType":     "pro",
+		"cursorAuth/stripeMembershipAuthId":   "local-token-helper",
+		"cursorAuth/stripeSubscriptionStatus": "active",
+		"cursorAuth/cachedEmail":              "local@example.invalid",
+	}
+}
+
+// grokStateDBCandidates 按平台返回状态库候选路径（新旧目录名都查）。
+func grokStateDBCandidates(home, goos string) []string {
+	var bases []string
+	switch goos {
+	case "darwin":
+		bases = []string{
+			filepath.Join(home, "Library", "Application Support", "Cursor"),
+			filepath.Join(home, "Library", "Application Support", "Grok Build"),
+		}
+	case "windows":
+		appData := os.Getenv("APPDATA")
+		if appData == "" {
+			appData = filepath.Join(home, "AppData", "Roaming")
+		}
+		bases = []string{
+			filepath.Join(appData, "Cursor"),
+			filepath.Join(appData, "Grok Build"),
+		}
+	default: // linux
+		bases = []string{
+			filepath.Join(home, ".config", "Cursor"),
+			filepath.Join(home, ".config", "Grok Build"),
+		}
+	}
+	out := make([]string, 0, len(bases))
+	for _, b := range bases {
+		out = append(out, filepath.Join(b, "User", "globalStorage", "state.vscdb"))
+	}
+	return out
+}
+
+// grokStateDBPath 定位状态库；Engine.GrokStateDBPath 可注入（测试）。
+func (e *Engine) grokStateDBPath() (string, error) {
+	if e.GrokStateDBPath != "" {
+		if _, err := os.Stat(e.GrokStateDBPath); err != nil {
+			return "", ErrGrokDesktopNotFound
+		}
+		return e.GrokStateDBPath, nil
+	}
+	for _, p := range grokStateDBCandidates(e.HomeDir, runtime.GOOS) {
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	return "", ErrGrokDesktopNotFound
+}
+
+// grokClientRunning 检测桌面客户端进程（可注入以便测试）。
+func (e *Engine) grokClientRunning() bool {
+	if e.GrokProcessCheck != nil {
+		return e.GrokProcessCheck()
+	}
+	return detectGrokClientProcess()
+}
+
+func detectGrokClientProcess() bool {
+	if runtime.GOOS == "windows" {
+		out, err := exec.Command("tasklist", "/FO", "CSV", "/NH").Output()
+		if err != nil {
+			return false
+		}
+		return processListHasGrok(string(out))
+	}
+	out, err := exec.Command("ps", "-axo", "comm=").Output()
+	if err != nil {
+		return false
+	}
+	return processListHasGrok(string(out))
+}
+
+// processListHasGrok 解析进程列表输出（ps comm / tasklist CSV），
+// 匹配 Cursor / Grok Build 主进程与 Helper 子进程。
+func processListHasGrok(output string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		name := strings.TrimSpace(line)
+		// tasklist CSV 第一列是带引号的映像名。
+		if strings.HasPrefix(name, "\"") {
+			if end := strings.Index(name[1:], "\""); end >= 0 {
+				name = name[1 : 1+end]
+			}
+		}
+		base := filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+		base = strings.TrimSuffix(base, ".exe")
+		if base == "Cursor" || base == "Grok Build" ||
+			strings.HasPrefix(base, "Cursor Helper") ||
+			strings.HasPrefix(base, "Grok Build Helper") {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- 目标键快照 ----
+
+type grokStateValue struct {
+	Present bool   `json:"present"`
+	Value   []byte `json:"value,omitempty"` // JSON 中 base64，blob 逐字保存
+}
+
+type grokStateSnapshot struct {
+	DBPath    string                    `json:"dbPath"`
+	CreatedAt time.Time                 `json:"createdAt"`
+	Values    map[string]grokStateValue `json:"values"`
+}
+
+func (e *Engine) grokSnapshotPath() string {
+	return filepath.Join(e.BackupDir(), "grok-build", "state-snapshot.json")
+}
+
+func openGrokStateDB(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(3000)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+func readGrokKeys(tx *sql.Tx, keys []string) (map[string]grokStateValue, error) {
+	out := map[string]grokStateValue{}
+	for _, k := range keys {
+		var v []byte
+		err := tx.QueryRow(`SELECT value FROM ItemTable WHERE key=?`, k).Scan(&v)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			out[k] = grokStateValue{Present: false}
+		case err != nil:
+			return nil, err
+		default:
+			out[k] = grokStateValue{Present: true, Value: append([]byte(nil), v...)}
+		}
+	}
+	return out, nil
+}
+
+func writeGrokKeys(tx *sql.Tx, values map[string]grokStateValue) error {
+	for k, v := range values {
+		if !v.Present {
+			if _, err := tx.Exec(`DELETE FROM ItemTable WHERE key=?`, k); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := tx.Exec(`INSERT INTO ItemTable(key,value) VALUES(?,?)
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, v.Value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PatchGrokDesktop 修补桌面客户端指向本地桥（多策略组合，见
+// grokbundle.go）：bundle JS 后端地址 + state.vscdb 键组合 +
+// settings.json + 私有推理 TOML。客户端运行中拒绝；任一步失败
+// 回滚已完成的步骤。桌面版未安装返回 ErrGrokDesktopNotFound。
+func (e *Engine) PatchGrokDesktop(instanceToken string, port int, model string) error {
+	dbPath, err := e.grokStateDBPath()
+	if err != nil {
+		return err
+	}
+	if e.grokClientRunning() {
+		return ErrGrokClientRunning
+	}
+	if err := e.patchGrokBundle(port); err != nil {
+		return err
+	}
+	values := map[string]grokStateValue{}
+	for k, v := range grokPatchValues(instanceToken, port) {
+		values[k] = grokStateValue{Present: true, Value: []byte(v)}
+	}
+	if err := e.applyGrokState(dbPath, values, true); err != nil {
+		_ = e.restoreGrokBundle()
+		return err
+	}
+	if err := e.patchGrokUserSettings(dbPath); err != nil {
+		_ = e.restoreGrokStateOnly(dbPath)
+		_ = e.restoreGrokBundle()
+		return err
+	}
+	_ = e.writeGrokPrivateInference(port, model) // 辅助策略，失败不阻塞
+	return nil
+}
+
+// RestoreGrokDesktop 一键还原官方：逐字还原 state 键、bundle 文件、
+// settings 键并删除私有推理 TOML；无快照时只移除可识别的本地注入。
+// 还原后客户端可正常打开官方（拦截解除）。客户端运行中拒绝并提示。
+func (e *Engine) RestoreGrokDesktop() error {
+	dbPath, err := e.grokStateDBPath()
+	if err != nil {
+		// 状态库不存在也尝试还原 bundle/settings。
+		_ = e.restoreGrokBundle()
+		_ = e.restoreGrokUserSettings()
+		_ = os.Remove(e.grokPrivateInferencePath())
+		return err
+	}
+	if e.grokClientRunning() {
+		return ErrGrokClientRunning
+	}
+	if err := e.restoreGrokStateOnly(dbPath); err != nil {
+		return err
+	}
+	if err := e.restoreGrokBundle(); err != nil {
+		return err
+	}
+	if err := e.restoreGrokUserSettings(); err != nil {
+		return err
+	}
+	_ = os.Remove(e.grokPrivateInferencePath())
+	return nil
+}
+
+// restoreGrokStateOnly 只还原 state.vscdb 目标键。
+func (e *Engine) restoreGrokStateOnly(dbPath string) error {
+	snapPath := e.grokSnapshotPath()
+	raw, err := os.ReadFile(snapPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return e.removeGrokInjection(dbPath)
+		}
+		return err
+	}
+	var snap grokStateSnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		return fmt.Errorf("Grok Build 状态快照损坏，未改动客户端: %w", err)
+	}
+	if err := e.applyGrokState(dbPath, snap.Values, false); err != nil {
+		return err
+	}
+	_ = os.Remove(snapPath)
+	return nil
+}
+
+// applyGrokState 事务写入目标键；snapshotFirst 时先落盘首次快照。
+func (e *Engine) applyGrokState(dbPath string, values map[string]grokStateValue, snapshotFirst bool) error {
+	db, err := openGrokStateDB(dbPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("打开 Grok Build 状态库失败（未改动）: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // 成功 Commit 后为 no-op
+
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
+	current, err := readGrokKeys(tx, keys)
+	if err != nil {
+		return fmt.Errorf("读取 Grok Build 状态键失败（未改动）: %w", err)
+	}
+	snapPath := e.grokSnapshotPath()
+	snapCreated := false
+	if snapshotFirst {
+		if _, err := os.Stat(snapPath); os.IsNotExist(err) {
+			snap := grokStateSnapshot{DBPath: dbPath, CreatedAt: time.Now(), Values: current}
+			data, err := json.MarshalIndent(snap, "", "  ")
+			if err != nil {
+				return err
+			}
+			if err := writeFileAtomic(snapPath, append(data, '\n'), 0o600); err != nil {
+				return fmt.Errorf("保存 Grok Build 状态快照失败，已取消修补: %w", err)
+			}
+			snapCreated = true
+		}
+	}
+	rollback := func(err error) error {
+		_ = tx.Rollback()
+		if snapCreated {
+			_ = os.Remove(snapPath) // 修补未生效，不留假快照
+		}
+		return err
+	}
+	if err := writeGrokKeys(tx, values); err != nil {
+		return rollback(fmt.Errorf("写入 Grok Build 状态键失败，已回滚: %w", err))
+	}
+	// 写后校验读回（同一事务内），不一致即回滚。
+	back, err := readGrokKeys(tx, keys)
+	if err != nil {
+		return rollback(fmt.Errorf("校验 Grok Build 状态键失败，已回滚: %w", err))
+	}
+	for k, want := range values {
+		got := back[k]
+		if got.Present != want.Present || string(got.Value) != string(want.Value) {
+			return rollback(fmt.Errorf("Grok Build 状态键 %s 写入校验不一致，已回滚", k))
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		if snapCreated {
+			_ = os.Remove(snapPath)
+		}
+		return fmt.Errorf("提交 Grok Build 状态修补失败: %w", err)
+	}
+	return nil
+}
+
+// removeGrokInjection 无快照兜底：仅当后端键指向本机桥时才移除
+// 注入键并把后端还原为官方地址，避免误伤用户真实登录状态。
+func (e *Engine) removeGrokInjection(dbPath string) error {
+	db, err := openGrokStateDB(dbPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	current, err := readGrokKeys(tx, grokPatchKeys)
+	if err != nil {
+		return err
+	}
+	backend := string(current["cursorAuth/storedServerBackendUrl"].Value)
+	if !strings.HasPrefix(backend, "http://127.0.0.1:") {
+		return nil // 未被修补过，不动
+	}
+	values := map[string]grokStateValue{
+		"cursorAuth/storedServerBackendUrl":   {Present: true, Value: []byte("https://api2.cursor.sh")},
+		"cursorAuth/accessToken":              {Present: false},
+		"cursorAuth/refreshToken":             {Present: false},
+		"cursorAuth/stripeMembershipType":     {Present: true, Value: []byte("free")},
+		"cursorAuth/stripeMembershipAuthId":   {Present: false},
+		"cursorAuth/stripeSubscriptionStatus": {Present: false},
+		"cursorAuth/cachedEmail":              {Present: false},
+	}
+	if err := writeGrokKeys(tx, values); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

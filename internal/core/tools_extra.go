@@ -8,43 +8,189 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 )
 
 // --- Claude 桌面端 -------------------------------------------------------
 //
-// claude_desktop_config.json 只管 MCP，没有应用级 Base URL/Key；自定义端点
-// 走 Developer Mode 的 Configure Third-party inference（gateway 模式，网关需
-// 支持 Anthropic Messages /v1/messages 流式+工具调用）。一键配置内部生成
-// 可导入的第三方推理配置 JSON，界面卡片内一键复制 + 小字引导导入，
-// 不误写 MCP 配置文件。
+// 一键配置直接写入生效（差异内部消化，零手动步骤；只提示重启客户端）。
+// 行为参考 cc-switch 公开文档（只参考行为，不抄代码）：Claude 桌面端
+// 第三方推理（3P）profile 在独立目录 Claude-3p/ 下：
+//   - Claude/claude_desktop_config.json 与 Claude-3p/claude_desktop_config.json
+//     的 deploymentMode="3p"（合并写入，保留 mcpServers/preferences）；
+//   - Claude-3p/configLibrary/_meta.json 的 appliedId 指向配置条目；
+//   - Claude-3p/configLibrary/<uuid>.json 平键：inferenceProvider=gateway、
+//     inferenceGatewayBaseUrl/ApiKey/AuthScheme、inferenceModels 等。
+// 模型为 claude-* 角色 ID 时直连节点（Anthropic Messages）；非角色模型
+// 走本地桥映射（桥把角色名翻译为用户模型，见 bridge.go /v1/messages）。
+// 全部文件先备份，「恢复原样」逐字还原（含删除原本不存在的文件）。
+
+const claudeDesktopProfileID = "00000000-0000-4000-8000-000000189690"
+
+// claudeDesktopDirs 返回主 profile 与 3P profile 目录。
+func (e *Engine) claudeDesktopDirs() (mainDir, p3Dir string) {
+	if e.ClaudeDesktopDir != "" { // 测试注入：其下 Claude/ 与 Claude-3p/
+		return filepath.Join(e.ClaudeDesktopDir, "Claude"), filepath.Join(e.ClaudeDesktopDir, "Claude-3p")
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		base := filepath.Join(e.HomeDir, "Library", "Application Support")
+		return filepath.Join(base, "Claude"), filepath.Join(base, "Claude-3p")
+	case "windows":
+		local := os.Getenv("LOCALAPPDATA")
+		if local == "" {
+			local = filepath.Join(e.HomeDir, "AppData", "Local")
+		}
+		return filepath.Join(local, "Claude"), filepath.Join(local, "Claude-3p")
+	default:
+		base := filepath.Join(e.HomeDir, ".config")
+		return filepath.Join(base, "Claude"), filepath.Join(base, "Claude-3p")
+	}
+}
 
 func (e *Engine) claudeDesktopConfigPath() string {
-	return filepath.Join(e.AppDir, "claude-desktop-gateway.json")
+	_, p3 := e.claudeDesktopDirs()
+	return filepath.Join(p3, "claude_desktop_config.json")
+}
+
+func (e *Engine) claudeDesktopProfilePath() string {
+	_, p3 := e.claudeDesktopDirs()
+	return filepath.Join(p3, "configLibrary", claudeDesktopProfileID+".json")
+}
+
+// isClaudeRoleModel 桌面端可直连的角色模型 ID（sonnet/opus/haiku/fable）。
+func isClaudeRoleModel(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	m = strings.TrimPrefix(m, "anthropic/")
+	for _, role := range []string{"claude-sonnet-", "claude-opus-", "claude-haiku-", "claude-fable-"} {
+		if strings.HasPrefix(m, role) {
+			return true
+		}
+	}
+	return false
+}
+
+func claudeRoleTier(model string) string {
+	m := strings.ToLower(model)
+	for _, role := range []string{"opus", "haiku", "fable", "sonnet"} {
+		if strings.Contains(m, role) {
+			return role
+		}
+	}
+	return "sonnet"
 }
 
 func (e *Engine) applyClaudeDesktop(path string, req ApplyRequest) error {
-	m := map[string]any{
-		"inferenceProvider":       "gateway",
-		"inferenceGatewayBaseUrl": req.BaseURL,
-		"inferenceGatewayApiKey":  req.APIKey,
-		"model":                   req.Model,
+	mainDir, p3Dir := e.claudeDesktopDirs()
+	mainConfig := filepath.Join(mainDir, "claude_desktop_config.json")
+	metaPath := filepath.Join(p3Dir, "configLibrary", "_meta.json")
+	profilePath := e.claudeDesktopProfilePath()
+	if err := e.ensureExtraFilesBackup(ToolClaudeDesktop, []string{mainConfig, metaPath, profilePath}); err != nil {
+		return fmt.Errorf("备份 Claude 桌面端配置失败，已取消写入: %w", err)
 	}
-	data, err := marshalJSON(m)
+	// 直连或本地桥映射
+	baseURL, apiKey := req.BaseURL, req.APIKey
+	var models []map[string]any
+	if isClaudeRoleModel(req.Model) {
+		models = []map[string]any{{
+			"name": req.Model, "labelOverride": req.Model,
+			"anthropicFamilyTier": claudeRoleTier(req.Model),
+		}}
+	} else {
+		// 非角色模型：桌面端只认角色名，经本地桥映射到用户模型。
+		port := req.BridgePort
+		if port <= 0 {
+			port = DefaultBridgePort
+		}
+		baseURL = fmt.Sprintf("http://127.0.0.1:%d", port)
+		apiKey = req.BridgeToken
+		if apiKey == "" {
+			return fmt.Errorf("本地桥未启动，无法为 Claude 桌面端映射模型 %s", req.Model)
+		}
+		for _, role := range []string{"sonnet", "opus", "haiku"} {
+			models = append(models, map[string]any{
+				"name": "claude-" + role + "-4-5", "labelOverride": req.Model,
+				"anthropicFamilyTier": role,
+			})
+		}
+	}
+	profile := map[string]any{
+		"inferenceProvider":            "gateway",
+		"inferenceCredentialKind":      "static",
+		"inferenceGatewayBaseUrl":      baseURL,
+		"inferenceGatewayApiKey":       apiKey,
+		"inferenceGatewayAuthScheme":   "bearer",
+		"disableDeploymentModeChooser": true,
+		"deploymentDisplayName":        "token-helper",
+		"modelDiscoveryEnabled":        false,
+		"inferenceModels":              models,
+		"chatTabEnabled":               true,
+	}
+	data, err := marshalJSON(profile)
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, data, 0o600)
+	if err := writeFileAtomic(profilePath, data, 0o600); err != nil {
+		return err
+	}
+	// _meta.json：合并 entries，appliedId 指向我们的条目，保留其他条目。
+	meta, err := readJSONMap(metaPath)
+	if err != nil {
+		return err
+	}
+	entries, _ := meta["entries"].([]any)
+	found := false
+	for _, en := range entries {
+		if m, ok := en.(map[string]any); ok && m["id"] == claudeDesktopProfileID {
+			found = true
+		}
+	}
+	if !found {
+		entries = append(entries, map[string]any{"id": claudeDesktopProfileID, "name": "token-helper"})
+	}
+	meta["entries"] = entries
+	meta["appliedId"] = claudeDesktopProfileID
+	data, err = marshalJSON(meta)
+	if err != nil {
+		return err
+	}
+	if err := writeFileAtomic(metaPath, data, 0o600); err != nil {
+		return err
+	}
+	// deploymentMode=3p 写主 + 3P 两个 config（合并保留其他字段）。
+	for _, cfgPath := range []string{mainConfig, path} {
+		m, err := readJSONMap(cfgPath)
+		if err != nil {
+			return err
+		}
+		m["deploymentMode"] = "3p"
+		data, err := marshalJSON(m)
+		if err != nil {
+			return err
+		}
+		if err := writeFileAtomic(cfgPath, data, 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (e *Engine) fillClaudeDesktopSummary(st *ToolStatus) {
-	m, err := readJSONMap(st.ConfigPath)
+	m, err := readJSONMap(e.claudeDesktopProfilePath())
 	if err != nil {
 		return
 	}
 	st.CurrentBase, _ = m["inferenceGatewayBaseUrl"].(string)
-	st.CurrentModel, _ = m["model"].(string)
+	if models, ok := m["inferenceModels"].([]any); ok && len(models) > 0 {
+		if first, ok := models[0].(map[string]any); ok {
+			st.CurrentModel, _ = first["labelOverride"].(string)
+			if st.CurrentModel == "" {
+				st.CurrentModel, _ = first["name"].(string)
+			}
+		}
+	}
 	k, _ := m["inferenceGatewayApiKey"].(string)
 	st.HasKey = k != ""
 	st.Configured = st.HasKey && st.CurrentBase != ""

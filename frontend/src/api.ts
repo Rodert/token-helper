@@ -9,7 +9,8 @@ export interface NodeInfo { name: string; baseUrl: string; custom: boolean }
 export interface PingResult { baseUrl: string; reachable: boolean; latencyMs: number; status: number; error?: string }
 export interface TestResult { ok: boolean; status: number; ttftMs: number; protocol: string; message: string }
 export interface ApplyResult { tool: string; configPath: string; backupPath?: string; message: string }
-export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; username?: string; keepBridgeOnClose: boolean; secretBackend?: string; secretWarning?: string }
+export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; username?: string; keepBridgeOnClose: boolean; bridgeEnabled?: boolean; toolKeysMasked?: Record<string, string>; secretBackend?: string; secretWarning?: string }
+export interface GrokDesktopStatus { installed: boolean; version: string; strategy: string; patched: boolean; backend: string; lastRequestAt: string; message: string }
 export interface BridgeStatus { running: boolean; port: number; baseUrl: string; upstream: string; model: string; token: string; message: string }
 export interface AccountInfo { userId: number; username: string; quota: number; usedQuota: number; quotaPerUnit: number; balanceUsd: number; balance: number; used: number; currencySymbol: string; displayType: string }
 export interface GroupInfo { name: string; ratio: number; description: string }
@@ -57,10 +58,18 @@ export const api = {
   restoreTool: (tool: string) =>
     call<ApplyResult>("RestoreTool", () => { throw new Error("浏览器预览模式无法恢复配置"); }, tool),
   getSettings: () => call<Settings>("GetSettings", () => ({ baseUrl: "", apiKey: "", model: "", keepBridgeOnClose: true })),
+  saveToolKey: (tool: string, key: string) =>
+    call<void>("SaveToolKey", () => undefined, tool, key),
   saveSettings: (baseUrl: string, apiKey: string, model: string) =>
     call<void>("SaveSettings", () => undefined, baseUrl, apiKey, model),
   startBridge: (baseUrl: string, apiKey: string, model: string) =>
-    call<BridgeStatus>("StartBridge", () => { throw new Error("浏览器预览模式无法启动 Bridge"); }, baseUrl, apiKey, model),
+    call<BridgeStatus>("StartBridge", () => { throw new Error("浏览器预览模式无法启动本地桥"); }, baseUrl, apiKey, model),
+  setBridgeEnabled: (enabled: boolean) =>
+    call<BridgeStatus>("SetBridgeEnabled", () => ({ running: enabled, port: 18969, baseUrl: "http://127.0.0.1:18969/v1", upstream: "", model: "", token: "", message: "预览模式" }), enabled),
+  grokDesktopStatus: () =>
+    call<GrokDesktopStatus>("GetGrokDesktopStatus", () => ({ installed: false, version: "", strategy: "", patched: false, backend: "", lastRequestAt: "", message: "预览模式" })),
+  launchGrokBuild: () =>
+    call<void>("LaunchGrokBuild", () => { throw new Error("浏览器预览模式无法启动 Grok Build"); }),
   stopBridge: () => call<BridgeStatus>("StopBridge", () => ({ running: false, port: 0, baseUrl: "", upstream: "", model: "", token: "", message: "预览模式" })),
   bridgeStatus: () => call<BridgeStatus>("GetBridgeStatus", () => ({ running: false, port: 0, baseUrl: "", upstream: "", model: "", token: "", message: "预览模式" })),
   login: (platform: string, username: string, password: string) =>

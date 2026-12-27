@@ -1,10 +1,10 @@
 // Main UI: sidebar shell + status bar + card grid (light/dark, responsive).
-// Grok Build (formerly Cursor) connects directly to the public node; the
-// local bridge is kept as an experimental fallback only.
+// Grok Build (formerly Cursor) desktop uses the local bridge by default
+// (free / signed-out plans included); the bridge can be turned off manually.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LOGO_DATA_URI } from "./logo";
 import { ToolLogoIcon } from "./icons";
-import { api, AccountInfo, BridgeStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo } from "./api";
+import { api, AccountInfo, BridgeStatus, GrokDesktopStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo } from "./api";
 
 interface LogLine { time: string; text: string; ok: boolean }
 
@@ -17,7 +17,7 @@ const NAV = [
 
 const TOOL_DESC: Record<string, string> = {
   "claude-code": "官方 CLI 智能终端工具",
-  "claude-desktop": "内部生成第三方 Gateway 配置",
+  "claude-desktop": "一键写入，重启客户端生效",
   "codex": "共用同一份本地配置",
   "workbuddy": "本地多模型协作助手",
   "deepseek-harness": "DeepSeek 官方开源插件配置",
@@ -47,6 +47,8 @@ export default function App() {
   const [busy, setBusy] = useState("");
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [bridge, setBridge] = useState<BridgeStatus | null>(null);
+  const [bridgeEnabled, setBridgeEnabled] = useState(true);
+  const [grokDesktop, setGrokDesktop] = useState<GrokDesktopStatus | null>(null);
   const [keepBridge, setKeepBridge] = useState(true);
   const [secretWarning, setSecretWarning] = useState("");
   const [platform, setPlatform] = useState("https://ai.chongplus.plus");
@@ -62,6 +64,10 @@ export default function App() {
   const [copied, setCopied] = useState("");
   const [openPanel, setOpenPanel] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false); // 配置中心默认折叠
+  const [toolKeysMasked, setToolKeysMasked] = useState<Record<string, string>>({});
+  const [toolKeyOpen, setToolKeyOpen] = useState("");
+  const [toolKeyInput, setToolKeyInput] = useState<Record<string, string>>({});
   const [modelsHint, setModelsHint] = useState("");
   const [connTest, setConnTest] = useState<TestResult | null>(null);
   const [keyUsage, setKeyUsage] = useState<TokenUsageInfo | null>(null);
@@ -100,11 +106,21 @@ export default function App() {
       setApiKey(s.apiKey || "");
       setModel(s.model || "");
       setKeepBridge(s.keepBridgeOnClose !== false);
+      setBridgeEnabled(s.bridgeEnabled !== false);
+      setToolKeysMasked(new URLSearchParams(window.location.search).get("mockToolKey") === "1"
+        ? { "claude-code": "sk-c••••1234" } : (s.toolKeysMasked || {}));
       if (s.platformUrl) setPlatform(s.platformUrl);
       if (s.username) setUsername(s.username);
       if (s.secretWarning) setSecretWarning(s.secretWarning);
       setVersion(await api.getVersion().catch(() => ""));
+      // 启动静默检查更新：有新版本时左上角版本徽标变橙色，点击打开下载页。
+      if (new URLSearchParams(window.location.search).get("mockUpdate") === "1") {
+        setUpdate({ current: "0.3.0", latest: "0.4.0", hasUpdate: true, url: "https://github.com/Rodert/token-helper/releases", message: "有新版本 v0.4.0（当前 v0.3.0），点击打开下载页" });
+      } else {
+        api.checkUpdate().then(setUpdate).catch(() => undefined);
+      }
       setBridge(await api.bridgeStatus().catch(() => null));
+      setGrokDesktop(await api.grokDesktopStatus().catch(() => null));
       api.accountSelf().then(async (info) => {
         setAccount(info);
         setTokens(await api.listTokens().catch(() => []));
@@ -137,8 +153,7 @@ export default function App() {
   const nodeName = useCustom ? "自定义节点" : (nodes.find((n) => n.baseUrl === baseUrl)?.name || "未选择");
   const ready = effectiveBase !== "" && apiKey.trim() !== "" && model.trim() !== "";
   const configuredCount = tools.filter((t) => t.configured).length;
-  const grokBase = effectiveBase ? effectiveBase.replace(/\/+$/, "") + "/v1" : "";
-
+  
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
     try { await fn(); } catch (e) { log(String(e), false); } finally { setBusy(""); }
@@ -210,23 +225,30 @@ export default function App() {
     const r = await api.applyTool(tool.id, effectiveBase, apiKey.trim(), model.trim());
     log(`${tool.name}：${r.message}`);
     await refreshTools();
-    if (tool.id === "cursor" || tool.id === "claude-desktop") setOpenPanel(tool.id);
+    if (tool.id === "cursor") {
+      setBridge(await api.bridgeStatus().catch(() => bridge));
+      setGrokDesktop(await api.grokDesktopStatus().catch(() => grokDesktop));
+    }
+    if (tool.id === "cursor") setOpenPanel(tool.id);
   });
 
   const restore = (tool: ToolStatus) => {
     if (!window.confirm(`恢复 ${tool.name} 到 token-helper 修改前的原始配置？`)) return;
     void run("restore-" + tool.id, async () => {
       const r = await api.restoreTool(tool.id);
-      log(`${tool.name}：${r.message}`);
+      log(`${tool.name}：${r.message}（桌面版已还原官方连接）`);
       await refreshTools();
+      setBridge(await api.bridgeStatus().catch(() => null));
+      setGrokDesktop(await api.grokDesktopStatus().catch(() => grokDesktop));
     });
   };
 
-  const toggleBridge = () => run("bridge", async () => {
-    if (bridge?.running) { setBridge(await api.stopBridge()); log("实验 Bridge 已停止"); return; }
-    const st = await api.startBridge(effectiveBase, apiKey.trim(), model.trim());
+  const toggleBridgeEnabled = (enabled: boolean) => run("bridge", async () => {
+    const st = await api.setBridgeEnabled(enabled);
+    setBridgeEnabled(enabled);
     setBridge(st);
-    log(`实验 Bridge 已启动：${st.baseUrl}（桌面版 Grok Build 可能连不上，见说明）`);
+    setGrokDesktop(await api.grokDesktopStatus().catch(() => grokDesktop));
+    log(enabled ? `本地桥已开启：${st.message}` : "本地桥已关闭，Grok Build 已还原指向官方");
   });
 
   const keyMoney = (v: number) => keyUsage?.displayType === "TOKENS"
@@ -295,9 +317,8 @@ export default function App() {
           <div className="card-title"><b>{t.name}</b>
             <small>{TOOL_DESC[t.id] || t.note || ""}</small></div>
           <div className="badges">
-            {t.id === "claude-desktop" && !t.configured
-              ? <span className="badge warn">⚠ 需 Gateway 代理</span>
-              : t.configured
+            {toolKeysMasked[t.id] && <span className="badge tool-key-badge" title={`专属 Key ${toolKeysMasked[t.id]}`}>🔑 专属 Key</span>}
+            {t.configured
                 ? <span className="badge ok">● {tests[t.id]?.ok ? "已配置 · 连通正常" : "已配置"}</span>
                 : t.installed
                   ? <span className="badge ok">● 已检测（未配置）</span>
@@ -315,78 +336,103 @@ export default function App() {
             <button className="btn" disabled={!ready || busy !== ""} onClick={() => test(t)}>
               {busy === "test-" + t.id ? "测试中…" : "测试连通"}
             </button>
-            <button className="btn ghost danger" disabled={!t.hasBackup || busy !== ""} onClick={() => restore(t)}>{t.configured ? "恢复原样" : "恢复"}</button>
-            {(t.id === "cursor" || t.id === "claude-desktop") && (
+            <button className="btn ghost danger" disabled={(t.id !== "cursor" && !t.hasBackup) || busy !== ""} onClick={() => restore(t)}>{t.configured || t.id === "cursor" ? "恢复原样" : "恢复"}</button>
+            <button className="btn ghost" onClick={() => setToolKeyOpen(toolKeyOpen === t.id ? "" : t.id)}>
+              {toolKeyOpen === t.id ? "收起 Key" : "专属 Key"}
+            </button>
+            {t.id === "cursor" && (
               <button className="btn ghost" onClick={() => setOpenPanel(openPanel === t.id ? "" : t.id)}>
-                {openPanel === t.id ? "收起" : t.id === "cursor" ? "桌面版填写方法" : "导入方法"}
+                {openPanel === t.id ? "收起" : "桌面版说明"}
               </button>
             )}
           </div>
         )}
+        {toolKeyOpen === t.id && (
+          <div className="card-panel">
+            <p className="hint">
+              {toolKeysMasked[t.id]
+                ? <>已设专属 Key：<code>{toolKeysMasked[t.id]}</code>，一键配置/测试/拉模型用专属 Key。</>
+                : "未设专属 Key，使用顶部通用 API Key。各平台 Key 不同时可在这里单独填。"}
+            </p>
+            <div className="row">
+              <input className="input grow" type="password" autoComplete="off"
+                placeholder={toolKeysMasked[t.id] ? "输入新 Key 替换专属 Key" : "专属 API Key（sk-...）"}
+                value={toolKeyInput[t.id] || ""}
+                onChange={(e) => setToolKeyInput((p) => ({ ...p, [t.id]: e.target.value }))} />
+              <button className="btn small primary" disabled={busy !== "" || !(toolKeyInput[t.id] || "").trim()}
+                onClick={() => saveToolKey(t)}>保存</button>
+              {toolKeysMasked[t.id] && (
+                <button className="btn small ghost danger" disabled={busy !== ""}
+                  onClick={() => saveToolKey(t, true)}>清除</button>
+              )}
+            </div>
+          </div>
+        )}
         {t.id === "cursor" && openPanel === t.id && grokPanel()}
-        {t.id === "claude-desktop" && openPanel === t.id && claudeDesktopPanel()}
       </div>
     );
   };
 
-  const copyRow = (label: string, value: string, masked = false) => (
-    <div className="copy-row">
-      <span className="label">{label}</span>
-      <code>{value ? (masked ? value.slice(0, 6) + "••••••••" + value.slice(-4) : value) : "（先在上方填好）"}</code>
-      <button className="btn small" disabled={!value} onClick={() => copy(label, value)}>
-        {copied === label ? "已复制 ✓" : "复制"}
-      </button>
-    </div>
-  );
+  const onVersionBadge = () => {
+    if (update?.hasUpdate) {
+      const rt = (window as unknown as { runtime?: { BrowserOpenURL?: (u: string) => void } }).runtime;
+      if (rt?.BrowserOpenURL) rt.BrowserOpenURL(update.url);
+      else window.open(update.url, "_blank", "noreferrer");
+      log(update.message);
+      return;
+    }
+    void run("update", async () => {
+      const info = await api.checkUpdate();
+      setUpdate(info);
+      log(info.message, !info.message.includes("失败"));
+    });
+  };
+
+  const saveToolKey = (tool: ToolStatus, clear = false) => run("toolkey-" + tool.id, async () => {
+    const key = clear ? "" : (toolKeyInput[tool.id] || "").trim();
+    await api.saveToolKey(tool.id, key);
+    const s = await api.getSettings();
+    setToolKeysMasked(s.toolKeysMasked || {});
+    setToolKeyInput((p) => ({ ...p, [tool.id]: "" }));
+    log(clear ? `${tool.name} 专属 Key 已清除，改用顶部通用 Key`
+      : `${tool.name} 专属 Key 已保存（钥匙串存储），一键配置/测试将用专属 Key`);
+    if (!clear && key && effectiveBase) {
+      await fetchModelsWith(key, effectiveBase).catch(() => undefined);
+    }
+  });
 
   const grokPanel = () => (
     <div className="card-panel">
-
-              <p className="hint">一键配置已写好终端版配置、立即可用。桌面版还需在设置里填一次下面三件套（逐个复制）：</p>
-              {copyRow("Override Base URL", grokBase)}
-              {copyRow("OpenAI API Key", apiKey.trim(), true)}
-              {copyRow("模型 ID", model.trim())}
-              <ol className="guide">
-                <li>打开 Grok Build（原 Cursor）→ Settings → Models → API Keys，填 <b>OpenAI API Key</b>，并打开 <b>Use OpenAI API Key</b> 开关。</li>
-                <li>开启 <b>Override OpenAI Base URL</b>，填上面的地址（公网 HTTPS、以 /v1 结尾）。</li>
-                <li><b>Add Custom Model</b> 填模型 ID，关闭 Auto，手动选中该模型再对话。</li>
-              </ol>
-              <p className="hint">
-                小提示：免费/Plus 套餐桌面版自带 Key 会被锁（弹升级 Premium），需 Premium 及以上（或老 Pro）；不想升级用终端版即可，一键配置已写好、不受套餐锁。<code>claude-</code> 开头的模型走 Anthropic 槽位，不走 OpenAI override，请选 GPT 等 OpenAI 兼容模型 ID。
-              </p>
-              <details>
-                <summary className="hint" style={{ cursor: "pointer" }}>实验功能：本地 Bridge（不推荐，桌面版大概率连不上）</summary>
-                <p className="hint">
-                  Bridge 是本机 127.0.0.1 的 OpenAI 兼容代理。Grok Build 桌面版请求经其服务器转发，服务器访问不到你的 localhost，通常会连接失败；仅当你的客户端确实从本机直连时才可能可用。
-                  {bridge?.running ? ` 当前运行中：${bridge.baseUrl}，实例令牌 ${bridge.token}。` : " 当前未运行。"}
-                </p>
-                <div className="row">
-                  <button className="btn" onClick={toggleBridge} disabled={busy !== "" || (!bridge?.running && !ready)}>
-                    {bridge?.running ? "停止 Bridge" : "启动 Bridge（实验）"}
-                  </button>
-                  <label className="switch-row">
-                    <input type="checkbox" checked={keepBridge} onChange={(e) => {
-                      setKeepBridge(e.target.checked);
-                      api.savePreferences(e.target.checked, platform).catch(() => undefined);
-                    }} /> 关闭窗口时保持 Bridge 后台运行
-                  </label>
-                </div>
-              </details>
-                </div>
-  );
-
-  const claudeDesktopPanel = () => (
-    <div className="card-panel">
-      <p className="hint">一键配置已生成第三方推理（gateway）导入配置。还需在 Claude 桌面端导入一次（逐个复制）：</p>
-      {copyRow("Gateway Base URL", effectiveBase)}
-      {copyRow("Gateway API Key", apiKey.trim(), true)}
-      {copyRow("模型 ID", model.trim())}
-      <ol className="guide">
-        <li>打开 Claude 桌面端 → <b>Developer Mode</b> → <b>Configure Third-party inference</b>。</li>
-        <li>Provider 选 <b>gateway</b>，填上面的 Base URL 与 API Key，模型填模型 ID。</li>
-        <li>保存后重启 Claude 桌面端，选该模型对话。</li>
-      </ol>
-      <p className="hint">小提示：网关需支持 Anthropic Messages（/v1/messages）流式与工具调用，本节点已支持；「测试连通」测的就是这条协议。</p>
+      <p className="hint">
+        桌面版默认经本地桥使用你的 API，<b>免费套餐 / 未登录也能用</b>；一键配置会自动启动本地桥并修补客户端（先备份），
+        重启 Grok Build 后在模型选择器选你的模型即可。终端版配置也已一并写好。
+      </p>
+      <div className="row">
+        <label className="switch-row">
+          <input type="checkbox" checked={bridgeEnabled} disabled={busy !== ""}
+            onChange={(e) => toggleBridgeEnabled(e.target.checked)} />
+          本地桥（默认开启；关闭时还原 Grok Build 指向官方）
+        </label>
+        <button className="btn small" disabled={busy !== "" || !bridge?.running}
+          onClick={() => run("launch-grok", async () => { await api.launchGrokBuild(); log("已启动 Grok Build"); })}>
+          启动 Grok Build
+        </button>
+      </div>
+      <p className="hint">
+        {bridge?.running ? `本地桥运行中：127.0.0.1:${bridge.port}，上游 ${bridge.upstream}。` : "本地桥未运行（填好节点与 Key 后一键配置会自动启动）。"}
+        {grokDesktop?.installed ? ` 桌面版${grokDesktop.version ? ` v${grokDesktop.version}` : ""}：${grokDesktop.message}` : ""}
+      </p>
+      <label className="switch-row">
+        <input type="checkbox" checked={keepBridge} onChange={(e) => {
+          setKeepBridge(e.target.checked);
+          api.savePreferences(e.target.checked, platform).catch(() => undefined);
+        }} /> 关闭窗口时保持本地桥后台运行
+      </label>
+      <p className="hint">
+        小字说明：修补只改后端指向与本地账号状态（不含你的真实 Key），客户端更新后修补会被覆盖，重新一键配置即可；
+        若打开 Grok Build 出现「已切换到其他服务器」拦截，完全退出客户端后点卡片「恢复原样」即可回到官方。
+        此方式游走 Grok Build 服务条款边缘，可能随版本失效，失效时终端版仍可用。
+      </p>
     </div>
   );
 
@@ -407,7 +453,7 @@ export default function App() {
             <h4>常见问题</h4>
             <p className="hint"><b>一键配置按钮是灰的？</b>先选好节点、填好 Key 和模型。</p>
             <p className="hint"><b>登录失败？</b>平台开启验证码/两步验证时，改用粘贴 Key。</p>
-            <p className="hint"><b>Grok Build（原 Cursor）桌面版用不了？</b>免费/Plus 套餐自带 Key 被锁，需 Premium+；一键配置已写好终端版保证可用，细节在卡片展开面板。</p>
+            <p className="hint"><b>Grok Build（原 Cursor）桌面版怎么用？</b>一键配置默认开启本地桥并修补桌面版，免费/未登录也能用，重启客户端选模型即可；出现「已切换到其他服务器」拦截时，完全退出客户端后点「恢复原样」回到官方。本地桥可在卡片面板手动关。</p>
             <p className="hint"><b>切换分组？</b>左下角进账号区，令牌行下拉切换分组（Codex 多分组在此切换）。</p>
             <p className="hint">更多排查见<a href="https://github.com/Rodert/token-helper/blob/main/docs/%E8%B0%83%E8%AF%95%E6%8C%87%E5%8D%97.md" target="_blank" rel="noreferrer">调试指南</a>。</p>
           </div>
@@ -416,7 +462,12 @@ export default function App() {
       <aside className="sidebar">
         <div className="brand">
           <img className="brand-mark" src={LOGO_DATA_URI} alt="token-helper logo" />
-          <div><b>token-helper{version ? <span className="brand-ver"> v{version}</span> : null}</b><small>一键配置 AI 工具</small></div>
+          <div><b>token-helper{version ? (
+            <button type="button" onClick={onVersionBadge}
+              className={`brand-ver${update?.hasUpdate ? " has-update" : ""}`}
+              title={update?.hasUpdate ? `有新版本 v${update.latest}，点击更新` : "点击检查更新"}>
+              v{version}{update?.hasUpdate ? " ↑" : ""}
+            </button>) : null}</b><small>一键配置 AI 工具</small></div>
         </div>
         {NAV.map((n) => (
           <button key={n.id} className={`nav-item ${active === n.id ? "active" : ""}`} onClick={() => scrollTo(n.id)}>
@@ -460,7 +511,14 @@ export default function App() {
               <button className="btn small" onClick={pingAll} disabled={busy !== ""}>{busy === "ping" ? "测速中…" : "⚡ 全部测速"}</button>
             </div>
             <div className="panel config-center">
-              <h3>配置中心</h3>
+              <button type="button" className="config-toggle" onClick={() => setConfigOpen(!configOpen)}
+                aria-expanded={configOpen} title={configOpen ? "折叠配置中心" : "展开选择节点与模型"}>
+                <h3>配置中心</h3>
+                <span className="config-summary">当前节点：<b>{nodeName}</b>{effectiveBase ? `（${effectiveBase.replace(/^https?:\/\//, "")}）` : ""} · 默认模型：<b>{model.trim() || "未选择"}</b></span>
+                <span className="config-chevron" aria-hidden>{configOpen ? "▾ 收起" : "▸ 展开选择节点"}</span>
+              </button>
+              {configOpen && (
+                <>
               <label className="field step-label">1. 选择 API 节点</label>
               <div className="nodes">
                 {nodes.map((n) => (
@@ -485,6 +543,8 @@ export default function App() {
                   {customDomain && <div className="warn-box">注意：你的 API Key 将发送到第三方域名 <b>{customDomain}</b>，请确认这是你信任的服务商。</div>}
                 </>
               )}
+                </>
+              )}
               <div className="two-col" style={{ marginTop: 6 }}>
                 <div>
                   <label className="field step-label">2. API Key</label>
@@ -495,6 +555,7 @@ export default function App() {
                   </div>
                   <p className="hint key-links">🔑 <button className="link-btn" onClick={() => scrollTo("account")}>账号登录自动取数</button> · 网页一键唤起 (DeepLink)</p>
                 </div>
+                {configOpen && (
                 <div>
                   <label className="field step-label">3. 默认模型 &amp; 测试</label>
                   <div className="row">
@@ -515,6 +576,7 @@ export default function App() {
                     {connTest.ok ? `✓ 连通正常（流式测试通过${connTest.ttftMs > 0 ? ` · 延迟 ${connTest.ttftMs}ms` : ""}）` : `✗ ${connTest.message}`}
                   </p>}
                 </div>
+                )}
               </div>
             </div>
           </section>
@@ -592,12 +654,7 @@ export default function App() {
             <div className="two-col">
               <div className="panel">
                 <h3>更新与关于</h3>
-                <div className="row">
-                  <button className="btn" onClick={() => run("update", async () => setUpdate(await api.checkUpdate()))} disabled={busy !== ""}>检查更新</button>
-                  {update && <span className="meta">{update.message}</span>}
-                  {update?.hasUpdate && <a href={update.url} target="_blank" rel="noreferrer">打开下载页</a>}
-                </div>
-                <p className="hint">token-helper{version ? ` v${version}` : ""} · 窗口可拖动缩放，顶部按钮可最大化/全屏。配置写入前自动备份到 <code>~/.token-helper/backups</code>，恢复按钮回到修改前状态。</p>
+                <p className="hint">token-helper{version ? ` v${version}` : ""} · 有新版本时左上角版本徽标会变橙色，点击即可更新。窗口可拖动缩放，顶部按钮可最大化/全屏。配置写入前自动备份到 <code>~/.token-helper/backups</code>，恢复按钮回到修改前状态。</p>
               </div>
               <div className="panel">
                 <h3>操作日志</h3>

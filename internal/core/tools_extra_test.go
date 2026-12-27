@@ -10,28 +10,28 @@ import (
 
 func TestApplyClaudeDesktopAndRestore(t *testing.T) {
 	e := testEngine(t)
+	e.ClaudeDesktopDir = filepath.Join(e.HomeDir, "AppSupport")
 	r := req
 	r.Tool = ToolClaudeDesktop
+	r.BridgeToken, r.BridgePort = "th-bridge", DefaultBridgePort
 	if _, err := e.Apply(r); err != nil {
 		t.Fatal(err)
 	}
-	path := e.ConfigPath(ToolClaudeDesktop)
-	content := readFile(t, path)
+	// 一键直接写入 3P profile 生效，零手动步骤。
+	profile := readFile(t, e.claudeDesktopProfilePath())
 	for _, want := range []string{
 		`"inferenceProvider": "gateway"`,
-		`"inferenceGatewayBaseUrl": "https://ai.chongplus.plus"`,
-		`"inferenceGatewayApiKey": "sk-test-123"`,
-		`"model": "gpt-test"`,
+		`"inferenceGatewayBaseUrl": "http://127.0.0.1:18969"`,
+		`"inferenceGatewayApiKey": "th-bridge"`,
+		`"labelOverride": "gpt-test"`,
 	} {
-		if !strings.Contains(content, want) {
-			t.Fatalf("gateway config missing %s:\n%s", want, content)
+		if !strings.Contains(profile, want) {
+			t.Fatalf("3P profile missing %s:\n%s", want, profile)
 		}
 	}
-	// 不误写 MCP 配置文件。
-	if _, err := os.Stat(filepath.Join(e.HomeDir, "claude_desktop_config.json")); !os.IsNotExist(err) {
-		t.Fatal("must not write claude_desktop_config.json")
+	if content := readFile(t, e.ConfigPath(ToolClaudeDesktop)); !strings.Contains(content, `"deploymentMode": "3p"`) {
+		t.Fatalf("deploymentMode 未写: %s", content)
 	}
-	// 摘要不回传明文 Key。
 	for _, st := range e.Detect() {
 		if st.ID == ToolClaudeDesktop {
 			if !st.Configured || !st.HasKey || st.CurrentModel != "gpt-test" {
@@ -45,12 +45,11 @@ func TestApplyClaudeDesktopAndRestore(t *testing.T) {
 	if ProtocolFor(ToolClaudeDesktop) != "anthropic-messages" {
 		t.Fatal("claude desktop must test via anthropic-messages")
 	}
-	// 原本不存在：恢复即删除。
 	if _, err := e.Restore(ToolClaudeDesktop); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("restore should remove generated gateway config")
+	if _, err := os.Stat(e.claudeDesktopProfilePath()); !os.IsNotExist(err) {
+		t.Fatal("restore should remove 3P profile")
 	}
 }
 

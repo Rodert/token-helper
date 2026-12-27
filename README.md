@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#download)
 
-You got an API key. Now Claude Code wants one config file, Codex wants another, Grok Build (formerly Cursor) wants a base URL override, and every tutorial assumes you already know where these files live. One wrong field and nothing works — and nothing tells you why.
+You got an API key. Now Claude Code wants one config file, Codex wants another, Grok Build (formerly Cursor) locks bring-your-own-key on free plans, and every tutorial assumes you already know where these files live. One wrong field and nothing works — and nothing tells you why.
 
 token-helper is a small desktop app that does this step for you. Pick a server, paste your key, choose a model, click once. The tool is configured, your original settings are backed up, and you can undo everything with one click.
 
@@ -30,7 +30,7 @@ token-helper is a small desktop app that does this step for you. Pick a server, 
 | Claude Code | Points it at your endpoint with your key and chosen model |
 | Claude desktop | Prepares the third-party inference (gateway) config to import once |
 | ChatGPT / Codex | Adds token-helper as the model provider |
-| Grok Build (formerly Cursor) | One click writes the terminal (TUI) custom-model config so it works right away, and prepares the three values to paste into the desktop app |
+| Grok Build (formerly Cursor) | One click writes the terminal (TUI) custom-model config and connects the desktop app through a built-in local bridge (on by default, works on free / signed-out plans; can be turned off, restore returns the client to official) |
 | DeepSeek Harness | Adds token-helper as a provider and sets it as the default model |
 | WorkBuddy | Adds your models to the top of its model list, keeping models you added yourself |
 | Gemini CLI | Sets your key and endpoint |
@@ -90,8 +90,7 @@ No. token-helper backs up your original configuration before the first change, m
 **Where does my API key go?**
 To the endpoint you picked, and nowhere else. It's stored in your system keychain on your own machine.
 
-**How does Grok Build (formerly Cursor) work?**
-Same one click as every other tool. Behind the scenes token-helper writes the Grok Build terminal (TUI) custom-model config (`~/.grok/config.toml`), which works without a Grok sign-in and is not subject to the desktop plan lock, and prepares the three values for the desktop app (public HTTPS base URL ending in `/v1`, your real API key, and the model ID) with one-click copy in the tool card: Settings → Models → API Keys, enable **Use OpenAI API Key** and **Override OpenAI Base URL**, add the custom model, turn Auto off and pick it manually. Note the desktop app locks bring-your-own-key on Free/Plus plans (Premium or above / legacy Pro required) and relays those requests through its servers, so a `localhost` proxy does not work there; `claude-` models use the Anthropic slot, not the OpenAI override.
+**How does Grok Build (formerly Cursor) work?** Same one click as every other tool. token-helper writes the terminal (TUI) custom-model config (`~/.grok/config.toml`) and starts a local bridge on `127.0.0.1:18969` that the desktop app is pointed to (reversible client patch, backed up first), so your own models work in the desktop app even on free or signed-out plans. The bridge is on by default and can be turned off in the tool card, which restores the client to the official backend; "restore" also removes the patch byte-for-byte. Note: this walks the edge of Grok Build's terms and may break when the client updates (re-run one-click setup after updates); the terminal config keeps working regardless.
 
 **Which APIs can I use?**
 The preset servers are ready to go. You can also enter any compatible third-party endpoint (base URL + key) — the app warns you which domain will receive your key.
@@ -103,7 +102,7 @@ The app won't try to bypass verification. Just paste an API key instead — ever
 
 token-helper is early software, actively developed and already usable for day-to-day setup. Honest status:
 
-- ✅ One-click setup, backup/restore, account sign-in, Cursor / Grok Build direct-connect guide, three-platform installers
+- ✅ One-click setup, backup/restore, account sign-in, Grok Build local bridge, three-platform installers
 - 🔜 One-click launch from the web console (client ready, server side in progress)
 - 🔜 Code signing for Windows and macOS, so first launch stops showing warnings
 - ✅ Installer packages: Windows NSIS installer, macOS DMG, Linux AppImage
