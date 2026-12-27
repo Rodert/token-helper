@@ -14,10 +14,11 @@ import (
 // （见 secrets.go），永不上传。旧版 settings.json 中的明文 apiKey
 // 会在读取时自动迁移到密钥存储并从设置文件清除。
 type Settings struct {
-	BaseURL  string `json:"baseUrl"`
-	APIKey   string `json:"apiKey,omitempty"` // 仅内存传递，落盘时抽走
-	Model    string `json:"model"`
-	NodesURL string `json:"nodesUrl,omitempty"` // 远程节点列表地址覆盖；"off"=关闭
+	BaseURL    string            `json:"baseUrl"`
+	APIKey     string            `json:"apiKey,omitempty"`     // 仅内存传递，落盘时抽走
+	Model      string            `json:"model"`                // 全局默认模型（兼容旧版/桥）
+	ToolModels map[string]string `json:"toolModels,omitempty"` // 每工具模型选择（用户可改）
+	NodesURL   string            `json:"nodesUrl,omitempty"`   // 远程节点列表地址覆盖；"off"=关闭
 
 	PlatformURL       string            `json:"platformUrl,omitempty"` // 账号/短码对接的平台地址
 	AuthPath          string            `json:"authPath,omitempty"`    // 浏览器授权页路径（默认 /token-helper/authorize）
@@ -61,6 +62,16 @@ func (s *Settings) ResolveToolKey(tool ToolID, fallback string) string {
 		}
 	}
 	return strings.TrimSpace(fallback)
+}
+
+// ResolveToolModel 每工具模型：用户选择优先，否则工具默认模型。
+func (s *Settings) ResolveToolModel(tool ToolID) string {
+	if s != nil {
+		if m := strings.TrimSpace(s.ToolModels[string(tool)]); m != "" {
+			return m
+		}
+	}
+	return DefaultModelFor(tool)
 }
 
 // SecretStore 抽象设置的存取（Engine 实现）。
@@ -159,4 +170,27 @@ func (e *Engine) SaveToolKey(tool ToolID, key string) error {
 	}
 	e.secrets().set(secretToolKey(tool), strings.TrimSpace(key))
 	return nil
+}
+
+// SaveToolModel 保存某工具的模型选择（空=清除，回退工具默认模型）。
+func (e *Engine) SaveToolModel(tool ToolID, model string) error {
+	valid := false
+	for _, d := range toolDefs {
+		if d.id == tool {
+			valid = true
+		}
+	}
+	if !valid {
+		return errUnknownTool(tool)
+	}
+	s, _ := e.LoadSettings()
+	if s.ToolModels == nil {
+		s.ToolModels = map[string]string{}
+	}
+	if strings.TrimSpace(model) == "" {
+		delete(s.ToolModels, string(tool))
+	} else {
+		s.ToolModels[string(tool)] = strings.TrimSpace(model)
+	}
+	return e.SaveSettings(s)
 }

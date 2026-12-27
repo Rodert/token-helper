@@ -65,6 +65,28 @@ func ResolveModelInList(tool ToolID, current string, list []string) (string, boo
 	return d, false
 }
 
+// PreferredFamilyModels 模型家族默认（2026-12-27 用户定版）：
+// Kimi 默认 Kimi K3、Grok 默认 Grok 4.7、智谱默认 GLM-5.3；
+// ID 以拉到的模型列表模糊匹配为准（kimi-k3/grok-4.7/glm-5.3 等变体）。
+var PreferredFamilyModels = map[string][]string{
+	"kimi": {"kimi-k3", "kimi k3"}, "grok": {"grok-4.7", "grok 4.7"},
+	"glm": {"glm-5.3", "glm 5.3"},
+}
+
+// MatchPreferredModel 在列表里模糊匹配家族默认模型，找不到返回空。
+func MatchPreferredModel(family string, list []string) string {
+	pats := PreferredFamilyModels[strings.ToLower(family)]
+	for _, m := range list {
+		lm := strings.ToLower(m)
+		for _, pat := range pats {
+			if strings.Contains(lm, pat) {
+				return m
+			}
+		}
+	}
+	return ""
+}
+
 // Node 是一个 API 节点（预置或自定义）。
 type Node struct {
 	Name    string `json:"name"`
