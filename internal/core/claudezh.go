@@ -128,14 +128,17 @@ func (e *Engine) ClaudeZhStatus() ClaudeZhStatus {
 	if m, err := readJSONMap(e.claudeZhConfigPath()); err == nil {
 		locale, _ = m["locale"].(string)
 	}
-	st.Applied = zhErr == nil && locale == "zh-CN"
-	if st.Applied {
-		st.Message = "已汉化（轻量补丁）。Claude 升级后若变回英文，重新点一键汉化即可"
-	} else {
-		st.Message = "未汉化。点一键汉化自动完成，重启 Claude 桌面端生效"
-	}
-	if st.Running {
-		st.Message += "；Claude 正在运行，应用/还原前请先完全退出"
+	whitelisted := e.claudeZhWhitelisted(res)
+	st.Applied = zhErr == nil && locale == "zh-CN" && whitelisted
+	switch {
+	case st.Applied:
+		st.Message = "已汉化（中文资源+语言白名单+中文语言均已确认）。Claude 升级后若变回英文，重新点一键汉化即可"
+	case zhErr == nil && locale == "zh-CN" && !whitelisted:
+		st.Message = "中文资源已写入但未生效：前端语言白名单还没有中文，Claude 仍显示英文。点「重新汉化」自动补齐（会自动退出并重开 Claude）"
+	case zhErr == nil:
+		st.Message = "中文资源已写入但语言未切换为中文，点「重新汉化」自动完成"
+	default:
+		st.Message = "未汉化。点一键汉化自动完成（自动退出并重开 Claude）"
 	}
 	return st
 }
@@ -264,53 +267,74 @@ func (e *Engine) backupClaudeZh(m *claudeZhManifest, path string) error {
 
 var langListRe = regexp.MustCompile(`(\[\s*"(?:en-US|en)"(?:\s*,\s*"[a-zA-Z-]{2,10}")*\s*\])`)
 
-// patchLanguageWhitelist 在前端 bundle 里把 zh-CN 加入语言白名单数组。
-// 找不到可识别数组时不报错：locale 已设为 zh-CN，多数版本仍生效，
-// 报告里如实提示覆盖程度。返回实际修补的文件路径。
+// claudeZhBundleFiles 递归收集前端 bundle JS（ion-dist/assets 等子目录）。
+func claudeZhBundleFiles(resDir string) []string {
+	var files []string
+	root := filepath.Join(resDir, "ion-dist")
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if d.Name() == "i18n" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(d.Name(), ".js") {
+			if info, ierr := d.Info(); ierr == nil && info.Size() <= 64<<20 {
+				files = append(files, path)
+			}
+		}
+		return nil
+	})
+	return files
+}
+
+var langArrayWithZhRe = regexp.MustCompile(`\[\s*"(?:en-US|en)"(?:\s*,\s*"[a-zA-Z-]{2,10}")*\s*,\s*"zh-CN"\s*\]|\[\s*"zh-CN"(?:\s*,\s*"[a-zA-Z-]{2,10}")*\s*\]`)
+
+// claudeZhWhitelisted 语言白名单数组里是否真有 zh-CN（文件里别处出现
+// "zh-CN" 字符串不算，避免假阳性）。
+func (e *Engine) claudeZhWhitelisted(resDir string) bool {
+	for _, p := range claudeZhBundleFiles(resDir) {
+		data, err := os.ReadFile(p)
+		if err == nil && langArrayWithZhRe.Match(data) {
+			return true
+		}
+	}
+	return false
+}
+
+// patchLanguageWhitelist 递归修补所有含语言数组的 bundle，把 zh-CN 加入
+// 白名单。找不到可识别数组返回空，调用方必须明确报错（写入≠生效）。
 func (e *Engine) patchLanguageWhitelist(m *claudeZhManifest, resDir string) (string, error) {
-	roots := []string{filepath.Join(resDir, "ion-dist"), resDir}
-	seen := map[string]bool{}
-	for _, root := range roots {
-		entries, err := os.ReadDir(root)
+	patchedAny := ""
+	for _, p := range claudeZhBundleFiles(resDir) {
+		data, err := os.ReadFile(p)
 		if err != nil {
 			continue
 		}
-		for _, en := range entries {
-			if en.IsDir() || !strings.HasSuffix(en.Name(), ".js") {
-				continue
-			}
-			p := filepath.Join(root, en.Name())
-			if seen[p] {
-				continue
-			}
-			seen[p] = true
-			data, err := os.ReadFile(p)
-			if err != nil || len(data) > 64<<20 {
-				continue
-			}
-			s := string(data)
-			if strings.Contains(s, `"zh-CN"`) {
-				return p, nil // 已在白名单
-			}
-			loc := langListRe.FindStringIndex(s)
-			if loc == nil {
-				continue
-			}
-			list := s[loc[0]:loc[1]]
-			if !strings.Contains(list, "en-US") && !strings.Contains(list, `"en"`) {
-				continue
-			}
-			patched := strings.TrimSuffix(list, "]") + `,"zh-CN"]`
-			if err := e.backupClaudeZh(m, p); err != nil {
-				return "", err
-			}
-			if err := writeFileAtomic(p, []byte(s[:loc[0]]+patched+s[loc[1]:]), 0o644); err != nil {
-				return "", err
-			}
-			return p, nil
+		s := string(data)
+		if langArrayWithZhRe.MatchString(s) {
+			patchedAny = p
+			continue
 		}
+		loc := langListRe.FindStringIndex(s)
+		if loc == nil {
+			continue
+		}
+		list := s[loc[0]:loc[1]]
+		patched := strings.TrimSuffix(list, "]") + `,"zh-CN"]`
+		if err := e.backupClaudeZh(m, p); err != nil {
+			return "", err
+		}
+		if err := writeFileAtomic(p, []byte(s[:loc[0]]+patched+s[loc[1]:]), 0o644); err != nil {
+			return "", fmt.Errorf("写入语言白名单失败（%s）：%v。若弹出 macOS「App 管理」权限弹窗，请允许 token-helper 更新其他应用程序后重试", p, err)
+		}
+		e.claudeZhLog("whitelist patched %s", p)
+		patchedAny = p
 	}
-	return "", nil
+	return patchedAny, nil
 }
 
 // quitClaudeDesktop 自动完全退出 Claude（零手动：汉化前自动关、汉化后自动重开）。
@@ -451,6 +475,20 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 	if err := writeFileAtomic(cfgPath, raw, 0o600); err != nil {
 		return nil, err
 	}
+	// 3P profile 同样设 locale（第三方 API 模式读那边）
+	_, p3Dir := e.claudeDesktopDirs()
+	p3CfgPath := filepath.Join(p3Dir, "config.json")
+	if _, serr := os.Stat(p3Dir); serr == nil {
+		p3Cfg, _ := readJSONMap(p3CfgPath)
+		if p3Cfg == nil {
+			p3Cfg = map[string]any{}
+		}
+		if err := e.backupClaudeZh(m, p3CfgPath); err == nil {
+			p3Cfg["locale"] = "zh-CN"
+			p3Raw, _ := json.MarshalIndent(p3Cfg, "", "  ")
+			_ = writeFileAtomic(p3CfgPath, p3Raw, 0o600)
+		}
+	}
 	if err := e.saveClaudeZhManifest(m); err != nil {
 		return nil, err
 	}
@@ -459,7 +497,7 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 	}
 	msg := "Claude 桌面端已汉化并自动重新打开，即可看到中文界面（主窗口/侧边栏/设置；系统菜单与在线页面可能仍为英文）。Claude 升级后若变回英文，回来重新点一键汉化"
 	if whitelistFile == "" {
-		msg += "。注：未找到语言白名单数组，已直接设置中文语言，若未生效请反馈 Claude 版本"
+		return nil, fmt.Errorf("中文资源已写入，但没找到前端语言白名单，Claude 仍会显示英文（未生效）。请把 Claude 版本和日志 ~/.token-helper/logs/claude-zh.log 发回排查")
 	}
 	return &ApplyResult{Tool: "claude-desktop-zh", ConfigPath: res, Message: msg}, nil
 }

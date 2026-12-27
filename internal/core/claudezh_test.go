@@ -127,3 +127,35 @@ func TestClaudeZhFailureSurfaces(t *testing.T) {
 		t.Fatalf("permission preflight: %v", err)
 	}
 }
+
+// 假阳性回归：zh 文件+locale 已写但白名单没中文时不得报已汉化；
+// bundle 在 ion-dist/assets 子目录也要能修补。
+func TestClaudeZhWhitelistStrict(t *testing.T) {
+	home := t.TempDir()
+	res := filepath.Join(home, "Claude.app", "Contents", "Resources")
+	i18n := filepath.Join(res, "ion-dist", "i18n")
+	assets := filepath.Join(res, "ion-dist", "assets")
+	_ = os.MkdirAll(i18n, 0o755)
+	_ = os.MkdirAll(assets, 0o755)
+	_ = os.WriteFile(filepath.Join(i18n, "zh-CN.json"), []byte(`{}`), 0o644)
+	// 别处有 zh-CN 字符串但语言数组没有 -> 不算白名单
+	_ = os.WriteFile(filepath.Join(assets, "index.js"), []byte(`var x="zh-CN";var langs=["en-US","de-DE"];`), 0o644)
+	running := false
+	e := &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper"),
+		ClaudeDesktopDir: home, ClaudeZhResourcesDir: res, ClaudeRunningOverride: &running}
+	cfgPath := e.claudeZhConfigPath()
+	_ = os.MkdirAll(filepath.Dir(cfgPath), 0o700)
+	_ = os.WriteFile(cfgPath, []byte(`{"locale":"zh-CN"}`), 0o600)
+	st := e.ClaudeZhStatus()
+	if st.Applied || !strings.Contains(st.Message, "未生效") {
+		t.Fatalf("false positive: %+v", st)
+	}
+	m, _ := e.claudeZhManifest()
+	patched, err := e.patchLanguageWhitelist(m, res)
+	if err != nil || patched == "" {
+		t.Fatalf("patch nested: %q %v", patched, err)
+	}
+	if st := e.ClaudeZhStatus(); !st.Applied {
+		t.Fatalf("after patch: %+v", st)
+	}
+}
