@@ -10,7 +10,7 @@
 - 对外文案英文：README、Release 标题与说明、产物说明、commit message；内部文档 develop.md/visions.md/AGENTS.md 中文保留。
 - 每次推送批次必须在 `visions.md`「变更记录」追加一条（日期、commit 短号、改了什么，日期倒序）。
 - 讨论确认的核心点当轮写进本文件与 `visions.md` 台账并随批次推送，没写进等于没定版；改版同步删旧说法，不留矛盾。
-- CI workflow 文件（`.github/workflows/*`）当前推送通道无 workflows 权限：已由维护者手动添加 `.github/workflows/build.yml`（89aff31），内容与 `docs/ci-workflow.md` 逐字一致；后续改 CI 两处同步，workflow 文件仍由维护者手动提交，不要混进推送批次，批次也不得删除/覆盖它。
+- CI workflow 文件（`.github/workflows/*`）当前推送通道无 workflows 权限：已由维护者手动添加并更新 `.github/workflows/build.yml`（初版 89aff31，安装包版 26b3766），内容与 `docs/ci-workflow.md` 逐字一致；后续改 CI 两处同步，workflow 文件仍由维护者手动提交，不要混进推送批次，批次也不得删除/覆盖它。打包逻辑在 `scripts/package.sh`，改打包只推脚本即可。
 
 ## 许可红线
 
