@@ -40,8 +40,8 @@ const demoTools: ToolStatus[] = [
 export const api = {
   getTools: () => call<ToolStatus[]>("GetTools", () => demoTools),
   getNodes: () => call<NodeInfo[]>("GetNodes", () => [
-    { name: "推荐节点", baseUrl: "https://ai.chongplus.plus", custom: false },
-    { name: "备用节点", baseUrl: "https://api.chongplus.plus", custom: false },
+    { name: "高速节点", baseUrl: "https://ai.chongplus.plus", custom: false },
+    { name: "主节点", baseUrl: "https://api.chongplus.plus", custom: false },
   ]),
   pingNode: (baseUrl: string) =>
     call<PingResult>("PingNode", () => ({ baseUrl, reachable: false, latencyMs: 0, status: 0, error: "浏览器预览模式" }), baseUrl),

@@ -17,7 +17,7 @@
 | 2026-12-27 | `1583e05` | 界面改版（侧边栏+状态条+卡片网格、深浅色、最大化/全屏）；Cursor 更名 Grok Build（原 Cursor）双名、直连公网节点、Bridge 降级实验 |
 | 2026-12-27 | 本条提交 | 界面二次简化（导航精简为开始/工具/账号/设置、去掉概览重复区、状态条只留关键信息）+ 产品原则「工具差异内部消化，用户无感知」写入 AGENTS：Grok Build（原 Cursor）撤独立专区回归工具卡，一键配置内部写终端版 ~/.grok/config.toml 保证可用（不受桌面套餐锁）+ 备桌面三件套，套餐锁等细节收进卡片面板小字；README/调试指南/develop 同步 |
 | 2026-12-26 | 许可证 PolyForm Noncommercial 1.0.0 | README 双语 License 段 + LICENSE 全文；商用需单独书面授权 |
-| 2026-12-26 | 默认自有 API + 预留第三方 | 预置 `ai.chongplus.plus`（推荐）、`api.chongplus.plus`（备用）；可填任意第三方 Base URL + Key，界面提示 Key 发往域名 |
+| 2026-12-26 | 默认自有 API + 预留第三方 | 预置 `ai.chongplus.plus`（高速节点）、`api.chongplus.plus`（主节点）；可填任意第三方 Base URL + Key，界面提示 Key 发往域名 |
 | 2026-12-26 | 节点远程下发启用 | 默认从本仓库 `nodes.json` 拉取（raw.githubusercontent），改仓库文件即更新节点；可覆盖/关闭，失败回退内置 |
 | 2026-12-26 | Key 三种获取方式 | 粘贴 Key + 账号登录自动拿 Key/余额 + 网页一键唤起短码（服务端待对接） |
 | 2026-12-27 | Grok Build 一张卡一键配置（差异内部消化） | Cursor 已改名 Grok Build（2026-11-30）；桌面版 BYOK 经服务器转发够不着 localhost 且免费/Plus 套餐被锁（用户实测弹升级 Premium）。一张「Grok Build（原 Cursor）」卡一键配置：内部写终端版 ~/.grok/config.toml 自定义模型保证可用 + 备桌面三件套复制填写，不拆卡不分叉；Bridge 降级实验、不自动启动；不修补客户端文件 |
@@ -37,6 +37,7 @@
 
 | 日期 | Commit | 变更 |
 |---|---|---|
+| 2026-12-27 | 本条提交 | 节点改名：`ai.chongplus.plus` 显示名「高速节点」、`api.chongplus.plus` 显示名「主节点」（原推荐/备用），nodes.json/前端内置/后端预设/文档同步，默认选中不变 |
 | 2026-12-27 | 本条提交 | 发布逻辑抽到 `scripts/release.sh`（校验和/发布/旧资产白名单自动清理，workflow 只调用脚本）；维护者手动更新 workflow 后，dev 预发布旧 zip/tar.gz 资产将被自动清掉。规则新增：每次 push 后助手问用户是否打 `v*` tag 发正式版（tag 用户手动打） |
 | 2026-12-27 | `f2b6546` | 维护者手动更新 `.github/workflows/build.yml` 至安装包版（`26b3766`）；本条推送重新触发安装包 CI，Run #15 全绿，dev 预发布更新为三平台安装包（英文说明） |
 | 2026-12-27 | `a3f821e` | 仓库纪律新增：一个批次全部改完再 push，不逐文件推送（反复触发 CI 取消打包） |

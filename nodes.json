@@ -1,4 +1,4 @@
 [
-  { "name": "Recommended", "baseUrl": "https://ai.chongplus.plus" },
-  { "name": "Backup", "baseUrl": "https://api.chongplus.plus" }
+  { "name": "高速节点", "baseUrl": "https://ai.chongplus.plus" },
+  { "name": "主节点", "baseUrl": "https://api.chongplus.plus" }
 ]

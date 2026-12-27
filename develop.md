@@ -65,7 +65,7 @@ token-helper 是用 [Wails v2](https://wails.io) 构建的桌面应用（Go 后�
 
 ## 预置节点与远程节点列表
 
-内置预置端点：`https://ai.chongplus.plus`（推荐）与 `https://api.chongplus.plus`（备用）。应用启动时从本仓库拉取 [`nodes.json`](nodes.json)（`https://raw.githubusercontent.com/Rodert/token-helper/main/nodes.json`），节点变更无需发新版；拉取结果经校验（仅 HTTPS、去重、数量上限），失败回退内置列表。远程地址可覆盖或关闭。界面始终可填自定义第三方端点。
+内置预置端点：`https://ai.chongplus.plus`（高速节点）与 `https://api.chongplus.plus`（主节点）。应用启动时从本仓库拉取 [`nodes.json`](nodes.json)（`https://raw.githubusercontent.com/Rodert/token-helper/main/nodes.json`），节点变更无需发新版；拉取结果经校验（仅 HTTPS、去重、数量上限），失败回退内置列表。远程地址可覆盖或关闭。界面始终可填自定义第三方端点。
 
 ## 本地开发
 

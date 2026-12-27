@@ -21,7 +21,7 @@
 ## 已定决策（2026-12-26）
 
 - 技术栈：Wails v2（Go）+ React/TypeScript；目标平台 Windows + macOS（universal，Intel+Apple 芯片）+ Linux；界面简体中文。
-- 默认接自有 API，预置节点 `https://ai.chongplus.plus`（推荐）、`https://api.chongplus.plus`（备用）；节点列表默认从本仓库 `nodes.json` 远程下发（可覆盖/关闭，拉取失败回退内置列表）。
+- 默认接自有 API，预置节点 `https://ai.chongplus.plus`（高速节点）、`https://api.chongplus.plus`（主节点）；节点列表默认从本仓库 `nodes.json` 远程下发（可覆盖/关闭，拉取失败回退内置列表）。
 - 预留任意第三方 API：自定义 Base URL + Key，界面必须明确提示 Key 将发往该第三方域名。
 - Key 获取：粘贴 Key、账号登录自动拿 Key+余额（New API 风格接口）、网页一键唤起（deeplink 一次性短码，服务端待对接，规格见 `docs/服务端对接.md`）；明文 Key 永不进 deeplink，收到 key 类参数直接拒绝。
 - Grok Build（原 Cursor，2026-11-30 改名）一张卡一键配置：内部自动写终端版 `~/.grok/config.toml` 自定义模型（官方 11-custom-models 格式，TUI 无需 Grok 登录、不受桌面套餐锁，保证可用）+ 备好桌面版直连三件套（卡片内一键复制填写）；桌面版 BYOK 经其服务器转发够不着 localhost、免费/Plus 套餐自带 Key 被锁需 Premium+（2026-12-27 用户实测），Bridge 降级实验保留、不默认推荐、不自动启动；探测兼容新旧应用名/目录；不修补 Grok Build 客户端文件。

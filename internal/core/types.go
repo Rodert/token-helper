@@ -30,8 +30,8 @@ type Node struct {
 
 // BuiltinNodes 是内置预置节点：默认接用户自己的 API。
 var BuiltinNodes = []Node{
-	{Name: "推荐节点", BaseURL: "https://ai.chongplus.plus"},
-	{Name: "备用节点", BaseURL: "https://api.chongplus.plus"},
+	{Name: "高速节点", BaseURL: "https://ai.chongplus.plus"},
+	{Name: "主节点", BaseURL: "https://api.chongplus.plus"},
 }
 
 // RemoteNodesURL 是远程节点列表地址：默认从本仓库 main 分支的 nodes.json
