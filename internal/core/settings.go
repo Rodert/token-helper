@@ -95,6 +95,10 @@ func (e *Engine) LoadSettings() (*Settings, error) {
 	default:
 		return nil, err
 	}
+	if migrated := MigratePlatformURL(s.PlatformURL); migrated != s.PlatformURL {
+		s.PlatformURL = migrated
+		_ = e.saveSettingsFile(s)
+	}
 	box := e.secrets()
 	if legacyKey := strings.TrimSpace(s.APIKey); legacyKey != "" {
 		box.set(secretAPIKey, legacyKey)
@@ -193,4 +197,14 @@ func (e *Engine) SaveToolModel(tool ToolID, model string) error {
 		s.ToolModels[string(tool)] = strings.TrimSpace(model)
 	}
 	return e.SaveSettings(s)
+}
+
+// MigratePlatformURL 浏览器授权平台地址迁移：空值或旧版默认的 chongplus
+// 节点地址一律改为默认平台 ai.silicogrove.com；用户手动改过的其他地址不动。
+func MigratePlatformURL(u string) string {
+	n := NormalizeBase(u)
+	if n == "" || n == "https://ai.chongplus.plus" || n == "https://api.chongplus.plus" {
+		return DefaultPlatformURL
+	}
+	return n
 }

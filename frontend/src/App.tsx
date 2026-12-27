@@ -754,7 +754,7 @@ export default function App() {
               ) : (
                 <>
                   <div className="row">
-                    <input className="input grow" placeholder="平台地址" value={platform} onChange={(e) => setPlatform(e.target.value)} />
+                    <input className="input grow" placeholder="https://ai.silicogrove.com" value={platform} onChange={(e) => setPlatform(e.target.value)} />
                     <button className="btn primary" onClick={doBrowserLogin} disabled={busy !== "" || !platform.trim()}>
                       {authWaiting ? "等待浏览器授权…" : "🌐 浏览器授权登录"}
                     </button>

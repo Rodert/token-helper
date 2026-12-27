@@ -36,6 +36,7 @@
 | 2026-12-27 | 对外英文 | commit message、README、Release 说明等对外文案用英文；内部文档 develop.md/visions.md/AGENTS.md 中文保留。历史中文 commit 不改写，本轮逐文件英文 commit 强更新一版 |
 
 ## 变更记录
+- 2026-12-27 平台地址迁移修正：浏览器授权平台 URL 默认 https://ai.silicogrove.com，旧版已存 chongplus 节点地址启动自动迁移覆盖，用户手动改的其他地址不动。
 
 每次推送批次在此追加一条（日期倒序）：日期、commit 短号、改了什么。
 

@@ -157,3 +157,17 @@ func TestStartBrowserLoginValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestMigratePlatformURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                              DefaultPlatformURL,
+		"https://ai.chongplus.plus":     DefaultPlatformURL,
+		"https://api.chongplus.plus/":   DefaultPlatformURL,
+		"https://ai.silicogrove.com":    "https://ai.silicogrove.com",
+		"https://example.com/custom/":   "https://example.com/custom",
+	} {
+		if got := MigratePlatformURL(in); got != want {
+			t.Errorf("MigratePlatformURL(%q)=%q want %q", in, got, want)
+		}
+	}
+}
