@@ -88,7 +88,10 @@ export default function App() {
   const [claudeZh, setClaudeZh] = useState<ClaudeZhStatus | null>(null);
   const [claudeZhNotice, setClaudeZhNotice] = useState<{ text: string; ok: boolean } | null>(null);
   const lastFetchRef = useRef("");
-  const [active, setActive] = useState<string>("start");
+  const [active, setActive] = useState<string>(() => {
+    const page = new URLSearchParams(window.location.search).get("page");
+    return page && ["start", "custom-tools", "skills", "account", "settings", "logs"].includes(page) ? page : "start";
+  });
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const param = new URLSearchParams(window.location.search).get("theme");
     if (param === "light" || param === "dark") return param;
@@ -164,7 +167,7 @@ export default function App() {
           } else {
             log(`已通过网页一键唤起获取配置（节点 ${r.baseUrl}），请确认模型后点一键配置`);
           }
-          scrollTo("tools");
+          goPage("start");
         }).catch((e) => { setAuthWaiting(false); log(`授权登录失败：${String(e)}`, false); });
       });
       await refreshTools();
@@ -172,9 +175,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshTools]);
 
-  const scrollTo = (id: string) => {
+  // 侧边栏分页（2026-12-27 用户定版）：接入/工具/技能广场/设置/使用日志互不
+  // 互通，点哪个右边只显示哪个，不再整页长滚动拼接；账号为左下入口独立页。
+  const goPage = (id: string) => {
     setActive(id);
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    mainRef.current?.scrollTo({ top: 0 });
   };
 
   const effectiveBase = useCustom ? customUrl.trim() : baseUrl;
@@ -328,7 +333,7 @@ export default function App() {
         setApiKey(key); setSelectedToken(first.id);
         log(`已自动填入令牌「${first.name}」（分组 ${first.group || "默认"}）的 Key`);
         await fetchModelsWith(key, effectiveBase).catch(() => undefined);
-        scrollTo("tools");
+        goPage("start");
       }
     }
   });
@@ -338,7 +343,7 @@ export default function App() {
     setApiKey(key); setSelectedToken(t.id);
     log(`已填入令牌「${t.name}」（分组 ${t.group || "默认"}）的 Key`);
     await fetchModelsWith(key, effectiveBase).catch(() => undefined);
-    scrollTo("tools");
+    goPage("start");
   });
 
   const switchGroup = (t: TokenInfo, group: string) => run("group-" + t.id, async () => {
@@ -358,7 +363,7 @@ export default function App() {
     setGroups(await api.listGroups().catch(() => groups));
     log("已创建新令牌并填入 Key，可在令牌行切换分组");
     await fetchModelsWith(key, effectiveBase).catch(() => undefined);
-    scrollTo("tools");
+    goPage("start");
   });
 
   const toolCard = (t: ToolStatus) => {
@@ -539,12 +544,12 @@ export default function App() {
             </button>) : null}</b><small>一键配置 AI 工具</small></div>
         </div>
         {NAV.map((n) => (
-          <button key={n.id} className={`nav-item ${active === n.id ? "active" : ""}`} onClick={() => scrollTo(n.id)}>
+          <button key={n.id} className={`nav-item ${active === n.id ? "active" : ""}`} onClick={() => goPage(n.id)}>
             <span aria-hidden>{n.icon}</span><span>{n.label}</span>
             {n.id === "start" && <span className="nav-count">{tools.length || 8}</span>}
           </button>
         ))}
-        <button className={`account-entry ${active === "account" ? "active" : ""}`} onClick={() => scrollTo("account")}>
+        <button className={`account-entry ${active === "account" ? "active" : ""}`} onClick={() => goPage("account")}>
           <span className="account-avatar" aria-hidden>{account ? account.username[0]?.toUpperCase() : "◎"}</span>
           <span className="account-meta">
             <b>{account ? account.username : keyUsage ? (keyUsage.name || "API Key") : "账号登录"}</b>
@@ -575,6 +580,7 @@ export default function App() {
         <div className="content">
           {secretWarning && <div className="warn-box">{secretWarning}</div>}
 
+          {active === "start" && (<>
           <section id="start">
             <div className="section-head start-head"><div><h2>开始</h2><p>一键配置 API 节点、Key 与默认模型，然后注入本地 AI 工具</p></div><span className="spacer" />
               <button className="btn small" onClick={pingAll} disabled={busy !== ""}>{busy === "ping" ? "测速中…" : "⚡ 全部测速"}</button>
@@ -622,7 +628,7 @@ export default function App() {
                       value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" />
                     <button className="btn" onClick={() => setShowKey(!showKey)}>{showKey ? "隐藏" : "显示"}</button>
                   </div>
-                  <p className="hint key-links">🔑 <button className="link-btn" onClick={() => scrollTo("account")}>账号登录自动取数</button> · 网页一键唤起 (DeepLink)</p>
+                  <p className="hint key-links">🔑 <button className="link-btn" onClick={() => goPage("account")}>账号登录自动取数</button> · 网页一键唤起 (DeepLink)</p>
                 </div>
                 {configOpen && (
                 <div>
@@ -660,7 +666,9 @@ export default function App() {
               ? <div className="panel empty">正在探测本机工具…</div>
               : <div className="grid">{tools.map(toolCard)}</div>}
           </section>
+          </>)}
 
+          {active === "custom-tools" && (
           <section id="custom-tools">
             <div className="section-head"><h2>工具</h2><p>定制化小工具，一键开关、随时还原</p></div>
             <div className="grid">
@@ -722,12 +730,16 @@ export default function App() {
               </div>
             </div>
           </section>
+          )}
 
+          {active === "skills" && (
           <section id="skills">
             <div className="section-head"><h2>技能广场</h2><p>画图等各类技能将逐步上架</p></div>
             <div className="panel empty">技能正在筹备中，敬请期待。后续技能会在这里以卡片形式上架，一键启用。</div>
           </section>
+          )}
 
+          {active === "account" && (
           <section id="account">
             <div className="section-head"><h2>账号</h2><p>登录后自动拿 Key、看余额与累计已用、切换分组</p></div>
             <div className="panel">
@@ -798,7 +810,9 @@ export default function App() {
               )}
             </div>
           </section>
+          )}
 
+          {active === "settings" && (
           <section id="settings">
             <div className="section-head"><h2>设置</h2></div>
             <div className="panel">
@@ -806,7 +820,9 @@ export default function App() {
                 <p className="hint">token-helper{version ? ` v${version}` : ""} · 有新版本时左上角版本徽标会变橙色，点击即可更新。窗口可拖动缩放，顶部按钮可最大化/全屏。配置写入前自动备份到 <code>~/.token-helper/backups</code>，恢复按钮回到修改前状态。</p>
             </div>
           </section>
+          )}
 
+          {active === "logs" && (
           <section id="logs">
             <div className="section-head"><h2>使用日志</h2><p>本机操作记录，不含明文 Key</p></div>
             <div className="panel">
@@ -818,6 +834,7 @@ export default function App() {
                     ))}</ul>}
             </div>
           </section>
+          )}
         </div>
       </div>
     </div>
