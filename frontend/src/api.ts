@@ -73,8 +73,8 @@ export const api = {
   switchTokenGroup: (id: number, group: string) => call<void>("SwitchTokenGroup", () => { throw new Error("预览模式"); }, id, group),
   createTokenInGroup: (name: string, group: string) => call<string>("CreateTokenInGroup", () => { throw new Error("预览模式"); }, name, group),
   handleDeeplink: (raw: string) => call<ExchangeResult>("HandleDeeplink", () => { throw new Error("预览模式"); }, raw),
-  checkUpdate: () => call<UpdateInfo>("CheckUpdate", () => ({ current: "0.2.0", latest: "", hasUpdate: false, url: "https://github.com/Rodert/token-helper/releases", message: "预览模式" })),
-  getVersion: () => call<string>("GetVersion", () => "0.2.0"),
+  checkUpdate: () => call<UpdateInfo>("CheckUpdate", () => ({ current: "0.3.0", latest: "", hasUpdate: false, url: "https://github.com/Rodert/token-helper/releases", message: "预览模式" })),
+  getVersion: () => call<string>("GetVersion", () => "0.3.0"),
   savePreferences: (keep: boolean, platform: string) =>
     call<void>("SavePreferences", () => undefined, keep, platform),
 };

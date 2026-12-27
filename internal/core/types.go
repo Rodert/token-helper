@@ -43,7 +43,7 @@ var BuiltinNodes = []Node{
 var RemoteNodesURL = "https://raw.githubusercontent.com/Rodert/token-helper/main/nodes.json"
 
 // Version 是当前应用版本（更新检查与之比较）。
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 // ToolStatus 描述一个工具的探测结果与当前配置摘要（不含明文 Key）。
 type ToolStatus struct {

@@ -2,6 +2,7 @@
 // Grok Build (formerly Cursor) connects directly to the public node; the
 // local bridge is kept as an experimental fallback only.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ToolLogoIcon } from "./icons";
 import { api, AccountInfo, BridgeStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, ToolStatus, UpdateInfo } from "./api";
 
 interface LogLine { time: string; text: string; ok: boolean }
@@ -9,20 +10,9 @@ interface LogLine { time: string; text: string; ok: boolean }
 const NAV = [
   { id: "start", label: "开始", icon: "◈" },
   { id: "tools", label: "工具", icon: "▦" },
-  { id: "account", label: "账号", icon: "◎" },
   { id: "settings", label: "设置", icon: "⚙" },
 ] as const;
 
-const TOOL_STYLE: Record<string, { mark: string; color: string }> = {
-  "claude-code": { mark: "C", color: "linear-gradient(135deg,#d97757,#b45309)" },
-  "claude-desktop": { mark: "C", color: "linear-gradient(135deg,#e08a63,#9a3412)" },
-  "deepseek-harness": { mark: "D", color: "linear-gradient(135deg,#4d6bfe,#1e3a8a)" },
-  codex: { mark: "G", color: "linear-gradient(135deg,#10a37f,#0b7a5c)" },
-  workbuddy: { mark: "W", color: "linear-gradient(135deg,#3b82f6,#1d4ed8)" },
-  "gemini-cli": { mark: "✧", color: "linear-gradient(135deg,#8b5cf6,#2563eb)" },
-  opencode: { mark: "O", color: "linear-gradient(135deg,#475569,#1e293b)" },
-  cursor: { mark: "✦", color: "linear-gradient(135deg,#111827,#4b5563)" },
-};
 
 function runtimeCall(name: string) {
   const rt = (window as unknown as { runtime?: Record<string, unknown> }).runtime;
@@ -58,6 +48,7 @@ export default function App() {
   const [tests, setTests] = useState<Record<string, TestResult>>({});
   const [copied, setCopied] = useState("");
   const [openPanel, setOpenPanel] = useState("");
+  const [helpOpen, setHelpOpen] = useState(false);
   const [active, setActive] = useState<string>("start");
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const saved = localStorage.getItem("th-theme");
@@ -250,12 +241,11 @@ export default function App() {
   });
 
   const toolCard = (t: ToolStatus) => {
-    const style = TOOL_STYLE[t.id] || { mark: t.name[0] || "?", color: "linear-gradient(135deg,#64748b,#334155)" };
     const tr = tests[t.id];
     return (
       <div key={t.id} className={`card ${t.configured ? "configured" : ""} ${openPanel === t.id ? "expanded" : ""}`}>
         <div className="card-head">
-          <div className="avatar" style={{ background: style.color }}>{style.mark}</div>
+          <ToolLogoIcon id={t.id} name={t.name} />
           <b>{t.name}</b>
           <div className="badges">
             <span className={`badge ${t.installed ? "ok" : ""}`}>{t.installed ? "已安装" : "未探测到"}</span>
@@ -351,20 +341,48 @@ export default function App() {
 
   return (
     <div className="shell">
+      {helpOpen && (
+        <div className="help-overlay" onClick={() => setHelpOpen(false)}>
+          <div className="help-panel" role="dialog" aria-label="帮助说明" onClick={(e) => e.stopPropagation()}>
+            <div className="row"><h3 style={{ margin: 0 }}>帮助说明</h3><span className="spacer" style={{ flex: 1 }} />
+              <button className="icon-btn" aria-label="关闭帮助" onClick={() => setHelpOpen(false)}>✕</button></div>
+            <h4>使用步骤</h4>
+            <ol className="guide">
+              <li>在「开始」选节点（高速节点 / 主节点），粘贴 Key，或点左下角登录账号自动拿 Key。</li>
+              <li>选模型（可先拉取模型列表），需要时点「全部测速」看节点延迟。</li>
+              <li>在「工具」对要用的工具点「一键配置」，重启该工具后生效；可点「测试连通」验证。</li>
+              <li>配置错了点「恢复」，回到配置前的原始状态。</li>
+            </ol>
+            <h4>常见问题</h4>
+            <p className="hint"><b>一键配置按钮是灰的？</b>先选好节点、填好 Key 和模型。</p>
+            <p className="hint"><b>登录失败？</b>平台开启验证码/两步验证时，改用粘贴 Key。</p>
+            <p className="hint"><b>Grok Build（原 Cursor）桌面版用不了？</b>免费/Plus 套餐自带 Key 被锁，需 Premium+；一键配置已写好终端版保证可用，细节在卡片展开面板。</p>
+            <p className="hint"><b>切换分组？</b>左下角进账号区，令牌行下拉切换分组（Codex 多分组在此切换）。</p>
+            <p className="hint">更多排查见<a href="https://github.com/Rodert/token-helper/blob/main/docs/%E8%B0%83%E8%AF%95%E6%8C%87%E5%8D%97.md" target="_blank" rel="noreferrer">调试指南</a>。</p>
+          </div>
+        </div>
+      )}
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">⚿</div>
-          <div><b>token-helper</b><small>一键配置 AI 工具{version ? ` · v${version}` : ""}</small></div>
+          <div><b>token-helper{version ? <span className="brand-ver"> v{version}</span> : null}</b><small>一键配置 AI 工具</small></div>
         </div>
         {NAV.map((n) => (
           <button key={n.id} className={`nav-item ${active === n.id ? "active" : ""}`} onClick={() => scrollTo(n.id)}>
             <span aria-hidden>{n.icon}</span><span>{n.label}</span>
             {n.id === "tools" && <span className={`dot ${configuredCount > 0 ? "on" : ""}`} />}
-            {n.id === "account" && <span className={`dot ${account ? "on" : ""}`} />}
           </button>
         ))}
+        <button className={`account-entry ${active === "account" ? "active" : ""}`} onClick={() => scrollTo("account")}>
+          <span className="account-avatar" aria-hidden>{account ? account.username[0]?.toUpperCase() : "◎"}</span>
+          <span className="account-meta">
+            <b>{account ? account.username : "账号登录"}</b>
+            <small>{account ? `余额 ${money(account.balance)}` : "登录后自动拿 Key"}</small>
+          </span>
+          <span className={`dot ${account ? "on" : ""}`} />
+        </button>
         <div className="sidebar-foot">
-          Key 优先存系统钥匙串<br />只保存在本机，不上传
+          Key 优先存系统钥匙串，只保存在本机
         </div>
       </aside>
 
@@ -374,6 +392,7 @@ export default function App() {
           <span className="chip">模型 <b>{model.trim() || "未选择"}</b></span>
           <span className="chip">已配置 <b>{configuredCount}/{tools.length}</b></span>
           <span className="spacer" />
+          <button className="icon-btn help-btn" title="帮助说明" aria-label="帮助说明" onClick={() => setHelpOpen(true)}>?</button>
           <button className="icon-btn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
             {theme === "dark" ? "☀ 浅色" : "☾ 深色"}
           </button>

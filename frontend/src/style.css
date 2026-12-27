@@ -148,3 +148,25 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
 /* expanded tool card (e.g. Grok Build desktop fill-in guide) */
 .card.expanded { grid-column: 1 / -1; }
 .card-panel { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 2px; }
+
+/* brand version, sidebar account entry, help panel */
+.brand-ver { color: var(--muted); font-size: 12px; font-weight: 600; }
+.account-entry { margin-top: auto; display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text); }
+.account-entry:hover { filter: brightness(1.04); }
+.account-entry.active { border-color: var(--accent); background: var(--accent-soft); }
+.account-avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg,#2563eb,#7c3aed); color: #fff; font-weight: 700; flex: 0 0 auto; }
+.account-meta { min-width: 0; flex: 1; }
+.account-meta b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-meta small { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.account-entry .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); flex: 0 0 auto; }
+.account-entry .dot.on { background: var(--ok); }
+.sidebar-foot { margin-top: 0; }
+.help-btn { width: 28px; height: 28px; padding: 0; border-radius: 50%; font-weight: 700; }
+.help-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.45); display: grid; place-items: center; padding: 20px; }
+.help-panel { width: min(560px, 100%); max-height: 86vh; overflow-y: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); padding: 20px 22px; }
+.help-panel h4 { margin: 16px 0 6px; font-size: 14px; }
+.avatar svg { display: block; }
+@media (max-width: 820px) { .account-meta, .sidebar-foot { display: none; } .account-entry { justify-content: center; padding: 8px 4px; } }
+.brand > div:last-child { min-width: 0; }
+.brand b { white-space: nowrap; font-size: 15px; }
+.brand small { white-space: nowrap; }
