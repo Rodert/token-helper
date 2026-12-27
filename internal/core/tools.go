@@ -26,7 +26,7 @@ var toolDefs = []toolDef{
 	{ToolWorkBuddy, "WorkBuddy", true, ""},
 	{ToolGemini, "Gemini CLI", true, ""},
 	{ToolOpenCode, "OpenCode", true, ""},
-	{ToolCursor, "Grok Build（原 Cursor）", true, "直连公网节点：在 Grok Build（原 Cursor）设置里填节点 /v1 地址 + 真实 Key + 模型名（界面 Grok Build（原 Cursor）区一键复制）。桌面版请求经其服务器转发，本地 Bridge 大概率连不上，仅作实验保留。"},
+	{ToolCursor, "Grok Build（原 Cursor）", true, ""},
 }
 
 // ConfigPath 返回某工具配置文件路径。
@@ -43,7 +43,9 @@ func (e *Engine) ConfigPath(tool ToolID) string {
 	case ToolOpenCode:
 		return filepath.Join(e.HomeDir, ".config", "opencode", "opencode.json")
 	case ToolCursor:
-		return filepath.Join(e.AppDir, "cursor_config.json")
+		// 主配置是终端版 ~/.grok/config.toml（一键写入保证可用）；
+		// 桌面版三件套摘要另存 AppDir，见 applyCursor。
+		return filepath.Join(e.HomeDir, ".grok", "config.toml")
 	}
 	return ""
 }
@@ -109,7 +111,8 @@ func (e *Engine) detectInstalled(tool ToolID) bool {
 		return look("opencode") || exists(filepath.Join(home, ".config", "opencode"))
 	case ToolCursor:
 		// Grok Build（原 Cursor）：新旧应用名与目录都兼容探测。
-		if look("grok-build", "grokbuild", "cursor") ||
+		if look("grok", "grok-build", "grokbuild", "cursor") ||
+			exists(filepath.Join(home, ".grok")) ||
 			exists(filepath.Join(home, ".grok-build")) || exists(filepath.Join(home, ".grokbuild")) ||
 			exists(filepath.Join(home, ".cursor")) {
 			return true
@@ -185,16 +188,18 @@ func (e *Engine) fillSummary(st *ToolStatus) {
 		st.CurrentModel, _ = m["model"].(string)
 		st.Configured = st.HasKey
 	case ToolCursor:
-		m, err := readJSONMap(st.ConfigPath)
+		data, err := os.ReadFile(st.ConfigPath)
 		if err != nil {
 			return
 		}
-		st.CurrentBase, _ = m["upstream"].(string)
-		st.CurrentModel, _ = m["model"].(string)
-		tok, _ := m["bridgeToken"].(string)
-		st.HasKey = tok != ""
-		// 直连模式以已保存节点+模型为准（真实 Key 不写入摘要文件）。
-		st.Configured = st.CurrentBase != "" && st.CurrentModel != ""
+		st.CurrentModel = tomlStringValue(tomlSection(string(data), "models"), "default")
+		if st.CurrentModel == "" {
+			return
+		}
+		sec := tomlSection(string(data), "model."+tomlQuote(st.CurrentModel))
+		st.CurrentBase = tomlStringValue(sec, "base_url")
+		st.HasKey = tomlStringValue(sec, "api_key") != "" || tomlStringValue(sec, "env_key") != ""
+		st.Configured = st.HasKey && st.CurrentBase != ""
 	}
 }
 
@@ -406,21 +411,41 @@ func (e *Engine) applyOpenCode(path string, req ApplyRequest) error {
 	return writeFileAtomic(path, data, 0o600)
 }
 
-// applyCursor 保存 Grok Build（原 Cursor）直连信息摘要到
-// ~/.token-helper/cursor_config.json（文件名保留兼容旧版）。
-// 主推直连公网节点：Grok Build 桌面版 BYOK 请求经其服务器转发，
-// 访问不到本机 localhost，本地 Bridge 方案大概率连不上，仅实验保留。
-// 不修补 Grok Build 客户端文件，用户在设置里填三件套；摘要不含真实 Key。
+// applyCursor 一键配置 Grok Build（原 Cursor）：与其他工具同一动作，
+// 内部消化差异——写终端版 ~/.grok/config.toml 自定义模型保证可用
+// （TUI 无需 Grok 登录、不受桌面套餐锁，官方 11-custom-models 格式），
+// 同时把桌面版直连三件套摘要备好（界面卡片内一键复制填写）。
+// 合并写入保留原有 [cli]/[marketplace] 等段与用户自加模型；
+// 写前备份/恢复走通用机制（主配置即终端版 config.toml）。
+// 不修补 Grok Build 客户端文件。
 func (e *Engine) applyCursor(path string, req ApplyRequest) error {
+	raw, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	content := string(raw)
+	// 清掉旧的 token-helper 托管模型段（换模型时不留残留），保留用户自加段。
+	content = tomlRemoveManagedModelSections(content, req.Model)
+	content = tomlSetSectionKey(content, "models", "default", req.Model)
+	section := "[model." + tomlQuote(req.Model) + "]\n" +
+		"# managed by token-helper\n" +
+		"model = " + tomlQuote(req.Model) + "\n" +
+		"base_url = " + tomlQuote(strings.TrimRight(req.BaseURL, "/")+"/v1") + "\n" +
+		"api_backend = \"chat_completions\"\n" +
+		"api_key = " + tomlQuote(req.APIKey) + "\n"
+	content = tomlReplaceSection(content, "model."+tomlQuote(req.Model), section)
+	if err := writeFileAtomic(path, []byte(content), 0o600); err != nil {
+		return err
+	}
+	// 桌面版三件套摘要（不含真实 Key）：界面复制引导用。
 	m := map[string]any{
 		"mode":     "direct",
 		"baseUrl":  strings.TrimRight(req.BaseURL, "/") + "/v1",
 		"upstream": req.BaseURL,
 		"model":    req.Model,
-		"note":     "Grok Build 设置 → Models → API Keys：填 OpenAI API Key 并打开 Use OpenAI API Key；开启 Override OpenAI Base URL 填 baseUrl；Add Custom Model 填 model，关 Auto 手选模型。Plus 套餐不支持自带 Key。",
+		"note":     "Grok Build 设置 → Models → API Keys：填 OpenAI API Key 并打开 Use OpenAI API Key；开启 Override OpenAI Base URL 填 baseUrl；Add Custom Model 填 model，关 Auto 手选模型。免费/Plus 套餐桌面版自带 Key 会被锁，需 Premium+；终端版已由 token-helper 写好配置，不受套餐锁。",
 	}
 	if req.BridgeToken != "" {
-		// 实验 Bridge 兼容字段（非默认路径）。
 		port := req.BridgePort
 		if port <= 0 {
 			port = DefaultBridgePort
@@ -433,5 +458,5 @@ func (e *Engine) applyCursor(path string, req ApplyRequest) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, data, 0o600)
+	return writeFileAtomic(filepath.Join(e.AppDir, "cursor_config.json"), data, 0o600)
 }

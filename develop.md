@@ -53,7 +53,7 @@ token-helper 是用 [Wails v2](https://wails.io) 构建的桌面应用（Go 后�
 | WorkBuddy | `~/.workbuddy/models.json`（兼容旧路径 `~/.workbuddy-ai`） | 托管条目（`token-helper:<model>`）置顶，保留手动添加的模型；数组与对象两种文件形态都处理。 |
 | Gemini CLI | `~/.gemini/.env` | `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL`。定向行编辑，保留其他行。 |
 | OpenCode | `~/.config/opencode/opencode.json` | `provider.token-helper`（`@ai-sdk/openai-compatible`） |
-| Grok Build（原 Cursor） | `~/.token-helper/cursor_config.json`（直连摘要，不含真实 Key） | 桌面版 BYOK 请求经其服务器转发、够不着 localhost，主推直连公网节点：Settings → Models → API Keys 填真实 Key 并开 Use OpenAI API Key，Override OpenAI Base URL 填节点 `/v1`，Add Custom Model 后关 Auto 手选；Plus 不支持自带 Key，`claude-` 模型走 Anthropic 槽。本地 Bridge（127.0.0.1 OpenAI 兼容代理 + 实例令牌）降级实验保留、不自动启动。**永不修补客户端文件**。 |
+| Grok Build（原 Cursor） | `~/.grok/config.toml`（终端版主配置）+ `~/.token-helper/cursor_config.json`（桌面三件套摘要，不含真实 Key） | 一张卡一键配置内部消化差异：写终端版自定义模型（`[models] default` + `[model."<id>"]` model/base_url 节点 `/v1`/api_backend=chat_completions/api_key，合并保留 `[cli]`/`[marketplace]`/自加模型，托管段带标记换模型自动清理；TUI 无需 Grok 登录、不受桌面套餐锁）+ 备桌面直连三件套卡片内复制。桌面版 BYOK 经服务器转发够不着 localhost、免费/Plus 被锁需 Premium+，`claude-` 模型走 Anthropic 槽。本地 Bridge 降级实验保留、不自动启动。**永不修补客户端文件**。 |
 
 ## Key 处理与安全规则
 

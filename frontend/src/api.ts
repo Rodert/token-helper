@@ -34,7 +34,7 @@ const demoTools: ToolStatus[] = [
   id, name, installed: false, configPath: "", configured: false,
   currentBase: "", currentModel: "", hasKey: false,
   canApply: true, hasBackup: false,
-  note: id === "cursor" ? "直连公网节点：在 Grok Build（原 Cursor）设置里填节点 /v1 地址 + 真实 Key + 模型名（界面 Grok Build（原 Cursor）区一键复制）。" : "",
+  note: "",
 }));
 
 export const api = {

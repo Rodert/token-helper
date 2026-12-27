@@ -27,7 +27,7 @@ token-helper is a small desktop app that does this step for you. Pick a server, 
 |---|---|
 | Claude Code | Points it at your endpoint with your key and chosen model |
 | Codex / ChatGPT desktop | Adds token-helper as the model provider |
-| Grok Build (formerly Cursor) | Shows the exact public endpoint, key and model to paste into its bring-your-own-key settings, with one-click copy |
+| Grok Build (formerly Cursor) | One click writes the terminal (TUI) custom-model config so it works right away, and prepares the three values to paste into the desktop app |
 | WorkBuddy | Adds your models to the top of its model list, keeping models you added yourself |
 | Gemini CLI | Sets your key and endpoint |
 | OpenCode | Adds token-helper as a provider |
@@ -87,7 +87,7 @@ No. token-helper backs up your original configuration before the first change, m
 To the endpoint you picked, and nowhere else. It's stored in your system keychain on your own machine.
 
 **How does Grok Build (formerly Cursor) work?**
-Its desktop bring-your-own-key requests are relayed through Grok Build's servers, which cannot reach a `localhost` address on your machine — so a local proxy does not work there. token-helper instead gives you the three values to paste in (public HTTPS base URL ending in `/v1`, your real API key, and the model ID) with one-click copy: Settings → Models → API Keys, enable **Use OpenAI API Key** and **Override OpenAI Base URL**, add the custom model, turn Auto off and pick it manually. Note the Plus plan does not support bring-your-own-key (Premium or above / legacy Pro required), and `claude-` models use the Anthropic slot, not the OpenAI override.
+Same one click as every other tool. Behind the scenes token-helper writes the Grok Build terminal (TUI) custom-model config (`~/.grok/config.toml`), which works without a Grok sign-in and is not subject to the desktop plan lock, and prepares the three values for the desktop app (public HTTPS base URL ending in `/v1`, your real API key, and the model ID) with one-click copy in the tool card: Settings → Models → API Keys, enable **Use OpenAI API Key** and **Override OpenAI Base URL**, add the custom model, turn Auto off and pick it manually. Note the desktop app locks bring-your-own-key on Free/Plus plans (Premium or above / legacy Pro required) and relays those requests through its servers, so a `localhost` proxy does not work there; `claude-` models use the Anthropic slot, not the OpenAI override.
 
 **Which APIs can I use?**
 The preset servers are ready to go. You can also enter any compatible third-party endpoint (base URL + key) — the app warns you which domain will receive your key.

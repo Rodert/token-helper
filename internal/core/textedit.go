@@ -180,3 +180,98 @@ func setDotEnv(content, key, value string) string {
 	out := strings.TrimRight(content, "\n")
 	return out + "\n" + newLine + "\n"
 }
+
+// tomlSetSectionKey 设置某段落内的 key = "value"：段不存在则追加段，
+// 段内已有 key 则替换该行，否则插到段末尾；其他内容原样保留。
+func tomlSetSectionKey(content, section, key, value string) string {
+	header := "[" + section + "]"
+	newLine := key + " = " + tomlQuote(value)
+	lines := strings.Split(content, "\n")
+	start, end := -1, len(lines)
+	for i, ln := range lines {
+		t := strings.TrimSpace(ln)
+		if !strings.HasPrefix(t, "[") {
+			continue
+		}
+		if start == -1 && t == header {
+			start = i
+			continue
+		}
+		if start != -1 {
+			end = i
+			break
+		}
+	}
+	if start == -1 {
+		out := strings.TrimRight(content, "\n")
+		if out != "" {
+			out += "\n\n"
+		}
+		return out + header + "\n" + newLine + "\n"
+	}
+	for i := start + 1; i < end; i++ {
+		t := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(t, "#") {
+			continue
+		}
+		if k, _, ok := strings.Cut(t, "="); ok && strings.TrimSpace(k) == key {
+			lines[i] = newLine
+			return strings.Join(lines, "\n")
+		}
+	}
+	insert := end
+	for insert > start+1 && strings.TrimSpace(lines[insert-1]) == "" {
+		insert--
+	}
+	out := append([]string{}, lines[:insert]...)
+	out = append(out, newLine)
+	out = append(out, lines[insert:]...)
+	return strings.Join(out, "\n")
+}
+
+// tomlRemoveManagedModelSections 删除带 "# managed by token-helper" 标记的
+// [model."..."] 段（keepModel 的段除外，稍后会被整体替换），
+// 用户自加模型段与其他段落原样保留。
+func tomlRemoveManagedModelSections(content, keepModel string) string {
+	lines := strings.Split(content, "\n")
+	type span struct{ start, end int }
+	var spans []span
+	for i, ln := range lines {
+		t := strings.TrimSpace(ln)
+		if !strings.HasPrefix(t, "[model.") {
+			continue
+		}
+		end := len(lines)
+		for j := i + 1; j < len(lines); j++ {
+			if strings.HasPrefix(strings.TrimSpace(lines[j]), "[") {
+				end = j
+				break
+			}
+		}
+		managed := false
+		for _, l := range lines[i:end] {
+			if strings.TrimSpace(l) == "# managed by token-helper" {
+				managed = true
+			}
+		}
+		if managed && t != "[model."+tomlQuote(keepModel)+"]" {
+			spans = append(spans, span{i, end})
+		}
+	}
+	if len(spans) == 0 {
+		return content
+	}
+	remove := make([]bool, len(lines))
+	for _, sp := range spans {
+		for i := sp.start; i < sp.end; i++ {
+			remove[i] = true
+		}
+	}
+	var out []string
+	for i, ln := range lines {
+		if !remove[i] {
+			out = append(out, ln)
+		}
+	}
+	return strings.Join(out, "\n")
+}

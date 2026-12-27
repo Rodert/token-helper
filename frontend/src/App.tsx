@@ -7,12 +7,10 @@ import { api, AccountInfo, BridgeStatus, NodeInfo, PingResult, TestResult, Token
 interface LogLine { time: string; text: string; ok: boolean }
 
 const NAV = [
-  { id: "overview", label: "概览", icon: "◈" },
-  { id: "connect", label: "节点与 Key", icon: "⬢" },
-  { id: "tools", label: "工具配置", icon: "▦" },
-  { id: "grok", label: "Cursor / Grok Build", icon: "✦" },
-  { id: "account", label: "账号登录", icon: "◎" },
-  { id: "settings", label: "设置与日志", icon: "⚙" },
+  { id: "start", label: "开始", icon: "◈" },
+  { id: "tools", label: "工具", icon: "▦" },
+  { id: "account", label: "账号", icon: "◎" },
+  { id: "settings", label: "设置", icon: "⚙" },
 ] as const;
 
 const TOOL_STYLE: Record<string, { mark: string; color: string }> = {
@@ -55,7 +53,8 @@ export default function App() {
   const [version, setVersion] = useState("");
   const [tests, setTests] = useState<Record<string, TestResult>>({});
   const [copied, setCopied] = useState("");
-  const [active, setActive] = useState<string>("overview");
+  const [grokOpen, setGrokOpen] = useState(false);
+  const [active, setActive] = useState<string>("start");
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const saved = localStorage.getItem("th-theme");
     if (saved === "light" || saved === "dark") return saved;
@@ -160,11 +159,9 @@ export default function App() {
 
   const apply = (tool: ToolStatus) => run("apply-" + tool.id, async () => {
     const r = await api.applyTool(tool.id, effectiveBase, apiKey.trim(), model.trim());
-    log(tool.id === "cursor"
-      ? "Grok Build 直连信息已保存，请按下方「Grok Build（原 Cursor）」区的步骤在应用内填写三件套"
-      : `${tool.name}：${r.message}`);
+    log(`${tool.name}：${r.message}`);
     await refreshTools();
-    if (tool.id === "cursor") scrollTo("grok");
+    if (tool.id === "cursor") setGrokOpen(true);
   });
 
   const restore = (tool: ToolStatus) => {
@@ -192,7 +189,7 @@ export default function App() {
 
   const useToken = (t: TokenInfo) => run("token-" + t.id, async () => {
     setApiKey(await api.fetchTokenKey(t.id));
-    log(`已填入令牌「${t.name}」的 Key，去「工具配置」点一键配置即可`);
+    log(`已填入令牌「${t.name}」的 Key，去「工具」点一键配置即可`);
     scrollTo("tools");
   });
 
@@ -206,7 +203,7 @@ export default function App() {
     const style = TOOL_STYLE[t.id] || { mark: t.name[0] || "?", color: "linear-gradient(135deg,#64748b,#334155)" };
     const tr = tests[t.id];
     return (
-      <div key={t.id} className={`card ${t.configured ? "configured" : ""}`}>
+      <div key={t.id} className={`card ${t.configured ? "configured" : ""} ${t.id === "cursor" && grokOpen ? "expanded" : ""}`}>
         <div className="card-head">
           <div className="avatar" style={{ background: style.color }}>{style.mark}</div>
           <b>{t.name}</b>
@@ -222,14 +219,20 @@ export default function App() {
         {t.canApply && (
           <div className="actions">
             <button className="btn primary" disabled={!ready || busy !== ""} onClick={() => apply(t)}>
-              {busy === "apply-" + t.id ? "配置中…" : t.id === "cursor" ? "保存直连信息" : "一键配置"}
+              {busy === "apply-" + t.id ? "配置中…" : "一键配置"}
             </button>
             <button className="btn" disabled={!ready || busy !== ""} onClick={() => test(t)}>
               {busy === "test-" + t.id ? "测试中…" : "测试连通"}
             </button>
             <button className="btn ghost danger" disabled={!t.hasBackup || busy !== ""} onClick={() => restore(t)}>恢复</button>
+            {t.id === "cursor" && (
+              <button className="btn ghost" onClick={() => setGrokOpen(!grokOpen)}>
+                {grokOpen ? "收起" : "桌面版填写方法"}
+              </button>
+            )}
           </div>
         )}
+        {t.id === "cursor" && grokOpen && grokPanel()}
       </div>
     );
   };
@@ -242,6 +245,42 @@ export default function App() {
         {copied === label ? "已复制 ✓" : "复制"}
       </button>
     </div>
+  );
+
+  const grokPanel = () => (
+    <div className="card-panel">
+
+              <p className="hint">一键配置已写好终端版配置、立即可用。桌面版还需在设置里填一次下面三件套（逐个复制）：</p>
+              {copyRow("Override Base URL", grokBase)}
+              {copyRow("OpenAI API Key", apiKey.trim(), true)}
+              {copyRow("模型 ID", model.trim())}
+              <ol className="guide">
+                <li>打开 Grok Build（原 Cursor）→ Settings → Models → API Keys，填 <b>OpenAI API Key</b>，并打开 <b>Use OpenAI API Key</b> 开关。</li>
+                <li>开启 <b>Override OpenAI Base URL</b>，填上面的地址（公网 HTTPS、以 /v1 结尾）。</li>
+                <li><b>Add Custom Model</b> 填模型 ID，关闭 Auto，手动选中该模型再对话。</li>
+              </ol>
+              <p className="hint">
+                小提示：免费/Plus 套餐桌面版自带 Key 会被锁（弹升级 Premium），需 Premium 及以上（或老 Pro）；不想升级用终端版即可，一键配置已写好、不受套餐锁。<code>claude-</code> 开头的模型走 Anthropic 槽位，不走 OpenAI override，请选 GPT 等 OpenAI 兼容模型 ID。
+              </p>
+              <details>
+                <summary className="hint" style={{ cursor: "pointer" }}>实验功能：本地 Bridge（不推荐，桌面版大概率连不上）</summary>
+                <p className="hint">
+                  Bridge 是本机 127.0.0.1 的 OpenAI 兼容代理。Grok Build 桌面版请求经其服务器转发，服务器访问不到你的 localhost，通常会连接失败；仅当你的客户端确实从本机直连时才可能可用。
+                  {bridge?.running ? ` 当前运行中：${bridge.baseUrl}，实例令牌 ${bridge.token}。` : " 当前未运行。"}
+                </p>
+                <div className="row">
+                  <button className="btn" onClick={toggleBridge} disabled={busy !== "" || (!bridge?.running && !ready)}>
+                    {bridge?.running ? "停止 Bridge" : "启动 Bridge（实验）"}
+                  </button>
+                  <label className="switch-row">
+                    <input type="checkbox" checked={keepBridge} onChange={(e) => {
+                      setKeepBridge(e.target.checked);
+                      api.savePreferences(e.target.checked, platform).catch(() => undefined);
+                    }} /> 关闭窗口时保持 Bridge 后台运行
+                  </label>
+                </div>
+              </details>
+                </div>
   );
 
   return (
@@ -266,9 +305,7 @@ export default function App() {
       <div className="main" ref={mainRef}>
         <div className="topbar">
           <span className="chip"><span className={`dot ${effectiveBase ? "on" : ""}`} />节点 <b>{nodeName}</b></span>
-          <span className="chip"><span className={`dot ${apiKey.trim() ? "on" : ""}`} />Key <b>{apiKey.trim() ? "已填写" : "未填写"}</b></span>
           <span className="chip">模型 <b>{model.trim() || "未选择"}</b></span>
-          {account && <span className="chip">余额 <b>${account.balanceUsd.toFixed(2)}</b></span>}
           <span className="chip">已配置 <b>{configuredCount}/{tools.length}</b></span>
           <span className="spacer" />
           <button className="icon-btn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
@@ -281,31 +318,8 @@ export default function App() {
         <div className="content">
           {secretWarning && <div className="warn-box">{secretWarning}</div>}
 
-          <section id="overview">
-            <div className="hero">
-              <div className="panel">
-                <h1>把 API 一键配置进你的 AI 工具</h1>
-                <p>选节点、填 Key、选模型，点一下就把 Claude Code、Codex、WorkBuddy、Cursor / Grok Build 等工具配置好，不用手改配置文件。写入前自动备份原配置，随时一键恢复。</p>
-              </div>
-              <div className="steps">
-                <div className={`step ${effectiveBase ? "done" : ""}`}>
-                  <div className="num">{effectiveBase ? "✓" : "1"}</div>
-                  <b>选择节点</b><span>推荐节点已预选，可测速比较延迟。</span>
-                </div>
-                <div className={`step ${apiKey.trim() && model.trim() ? "done" : ""}`}>
-                  <div className="num">{apiKey.trim() && model.trim() ? "✓" : "2"}</div>
-                  <b>填 Key 与模型</b><span>粘贴 Key，或登录账号自动拿 Key。</span>
-                </div>
-                <div className={`step ${configuredCount > 0 ? "done" : ""}`}>
-                  <div className="num">{configuredCount > 0 ? "✓" : "3"}</div>
-                  <b>一键配置</b><span>{configuredCount > 0 ? `已配置 ${configuredCount} 个工具。` : "在工具卡片上点一键配置即可。"}</span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section id="connect">
-            <div className="section-head"><h2>节点与 Key</h2><p>所有工具共用这一套节点、Key 与模型</p><span className="spacer" />
+          <section id="start">
+            <div className="section-head"><h2>开始</h2><p>选节点、填 Key、选模型，然后去「工具」点一键配置</p><span className="spacer" />
               <button className="btn small" onClick={pingAll} disabled={busy !== ""}>{busy === "ping" ? "测速中…" : "全部测速"}</button>
             </div>
             <div className="panel">
@@ -362,7 +376,7 @@ export default function App() {
           </section>
 
           <section id="tools">
-            <div className="section-head"><h2>工具配置</h2>
+            <div className="section-head"><h2>工具</h2>
               <p>{ready ? "点一键配置写入，重启对应工具后生效" : "先选好节点、填好 Key 和模型，按钮才会启用"}</p>
               <span className="spacer" />
               <button className="btn small" onClick={refreshTools} disabled={busy !== ""}>重新探测</button>
@@ -372,46 +386,8 @@ export default function App() {
               : <div className="grid">{tools.map(toolCard)}</div>}
           </section>
 
-          <section id="grok">
-            <div className="section-head"><h2>Grok Build（原 Cursor）</h2><p>直连公网节点，不走本地代理</p></div>
-            <div className="panel">
-              <div className="ok-box">
-                推荐方式：Grok Build（原 Cursor）桌面版的自带 Key 请求会经其服务器转发，<b>够不着你电脑上的 localhost</b>，所以直接填公网节点地址最稳。把下面三件套逐个复制填进去即可。
-              </div>
-              {copyRow("Override Base URL", grokBase)}
-              {copyRow("OpenAI API Key", apiKey.trim(), true)}
-              {copyRow("模型 ID", model.trim())}
-              <ol className="guide">
-                <li>打开 Grok Build（原 Cursor）→ Settings → Models → API Keys，填 <b>OpenAI API Key</b>，并打开 <b>Use OpenAI API Key</b> 开关。</li>
-                <li>开启 <b>Override OpenAI Base URL</b>，填上面的地址（公网 HTTPS、以 /v1 结尾）。</li>
-                <li><b>Add Custom Model</b> 填模型 ID，关闭 Auto，手动选中该模型再对话。</li>
-              </ol>
-              <p className="hint">
-                注意：Plus 套餐不支持自带 Key，需 Premium 及以上（或老 Pro）；<code>claude-</code> 开头的模型走 Anthropic 槽位，不走 OpenAI override，请选 GPT 等 OpenAI 兼容模型 ID。
-              </p>
-              <details>
-                <summary className="hint" style={{ cursor: "pointer" }}>实验功能：本地 Bridge（不推荐，桌面版大概率连不上）</summary>
-                <p className="hint">
-                  Bridge 是本机 127.0.0.1 的 OpenAI 兼容代理。Grok Build 桌面版请求经其服务器转发，服务器访问不到你的 localhost，通常会连接失败；仅当你的客户端确实从本机直连时才可能可用。
-                  {bridge?.running ? ` 当前运行中：${bridge.baseUrl}，实例令牌 ${bridge.token}。` : " 当前未运行。"}
-                </p>
-                <div className="row">
-                  <button className="btn" onClick={toggleBridge} disabled={busy !== "" || (!bridge?.running && !ready)}>
-                    {bridge?.running ? "停止 Bridge" : "启动 Bridge（实验）"}
-                  </button>
-                  <label className="switch-row">
-                    <input type="checkbox" checked={keepBridge} onChange={(e) => {
-                      setKeepBridge(e.target.checked);
-                      api.savePreferences(e.target.checked, platform).catch(() => undefined);
-                    }} /> 关闭窗口时保持 Bridge 后台运行
-                  </label>
-                </div>
-              </details>
-            </div>
-          </section>
-
           <section id="account">
-            <div className="section-head"><h2>账号登录</h2><p>可选，登录后自动拿 Key 与余额</p></div>
+            <div className="section-head"><h2>账号</h2><p>可选，登录后自动拿 Key 与余额</p></div>
             <div className="panel">
               {account ? (
                 <>
@@ -454,7 +430,7 @@ export default function App() {
           </section>
 
           <section id="settings">
-            <div className="section-head"><h2>设置与日志</h2></div>
+            <div className="section-head"><h2>设置</h2></div>
             <div className="two-col">
               <div className="panel">
                 <h3>更新与关于</h3>

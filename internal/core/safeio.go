@@ -91,6 +91,10 @@ func (e *Engine) Restore(tool ToolID) (*ApplyResult, error) {
 			return nil, err
 		}
 	}
+	if tool == ToolCursor {
+		// 桌面版三件套摘要一并删除（主配置已按快照恢复）。
+		_ = os.Remove(filepath.Join(e.AppDir, "cursor_config.json"))
+	}
 	// 清除快照，下次配置重新记录。
 	_ = os.RemoveAll(filepath.Dir(mp))
 	return &ApplyResult{Tool: tool, ConfigPath: m.ConfigPath, Message: "已恢复到 token-helper 修改前的原始配置"}, nil

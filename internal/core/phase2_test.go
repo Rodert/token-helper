@@ -135,33 +135,60 @@ func TestBridgePortAvoidanceAndHotUpdate(t *testing.T) {
 
 func TestApplyCursorAndRestore(t *testing.T) {
 	e := testEngine(t)
+	// 预置终端版已有配置：[cli]/[marketplace]/用户自加模型必须保留。
+	grokPath := e.ConfigPath(ToolCursor)
+	if err := os.MkdirAll(filepath.Dir(grokPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orig := "[cli]\ntheme = \"dark\"\n\n[marketplace]\nenabled = true\n\n[model.\"my-own\"]\nmodel = \"my-own\"\nbase_url = \"https://example.com/v1\"\n"
+	if err := os.WriteFile(grokPath, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	r := req
 	r.Tool = ToolCursor
-	r.BridgeToken = "th-abc"
-	r.BridgePort = 18970
 	res, err := e.Apply(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	content := readFile(t, res.ConfigPath)
-	for _, want := range []string{`"mode": "direct"`, "https://ai.chongplus.plus/v1", "gpt-test", "ai.chongplus.plus"} {
+	for _, want := range []string{
+		`[cli]`, `theme = "dark"`, `[marketplace]`, `[model."my-own"]`,
+		"[models]", `default = "gpt-test"`, `[model."gpt-test"]`,
+		`base_url = "https://ai.chongplus.plus/v1"`, `api_backend = "chat_completions"`,
+		`api_key = "sk-test-123"`,
+	} {
 		if !strings.Contains(content, want) {
-			t.Fatalf("cursor_config 缺 %q: %s", want, content)
+			t.Fatalf("grok config.toml 缺 %q: %s", want, content)
 		}
 	}
-	if strings.Contains(content, "sk-test-123") {
-		t.Fatal("cursor_config 不应含真实 Key")
+	// 桌面三件套摘要备好且不含真实 Key。
+	summary := readFile(t, filepath.Join(e.AppDir, "cursor_config.json"))
+	if !strings.Contains(summary, "https://ai.chongplus.plus/v1") || strings.Contains(summary, "sk-test-123") {
+		t.Fatalf("桌面摘要异常: %s", summary)
 	}
 	for _, st := range e.Detect() {
-		if st.ID == ToolCursor && (!st.Configured || !st.CanApply) {
+		if st.ID == ToolCursor && (!st.Configured || !st.CanApply || st.CurrentModel != "gpt-test") {
 			t.Fatalf("Grok Build 状态异常: %+v", st)
 		}
+	}
+	// 换模型重配：旧托管段清理，用户段保留。
+	r.Model = "gpt-test-2"
+	if _, err := e.Apply(r); err != nil {
+		t.Fatal(err)
+	}
+	content = readFile(t, grokPath)
+	if strings.Contains(content, `[model."gpt-test"]`) || !strings.Contains(content, `[model."my-own"]`) ||
+		!strings.Contains(content, `default = "gpt-test-2"`) {
+		t.Fatalf("换模型后托管段清理异常: %s", content)
 	}
 	if _, err := e.Restore(ToolCursor); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(res.ConfigPath); !os.IsNotExist(err) {
-		t.Fatal("恢复后 cursor_config 应删除（原本不存在）")
+	if got := readFile(t, grokPath); got != orig {
+		t.Fatalf("恢复后应与原配置一致:\n%s", got)
+	}
+	if _, err := os.Stat(filepath.Join(e.AppDir, "cursor_config.json")); !os.IsNotExist(err) {
+		t.Fatal("恢复后桌面摘要应删除")
 	}
 }
 
