@@ -23,6 +23,21 @@
 | 2026-12-26 | 钥匙串存 Key | go-keyring 优先，失败回退 0600 文件并界面提示；settings.json 无明文 |
 | 2026-12-27 | CI 自动打包三平台进 Release | push main 更新 dev 滚动预发布，v* tag 发正式版；Windows amd64 / macOS universal（Intel+Apple）/ Linux amd64 + SHA256SUMS；workflow 已手动添加（89aff31），与 docs/ci-workflow.md 一致 |
 | 2026-12-26 | 签名后置、先小范围未签名发布 | 已有付费 Apple Developer Program 会员，macOS 签名/公证配 secrets 即启用；Windows 倾向 Certum 3 年期云签名 OV，未购买；CI 签名占位跳过不阻塞 |
+| 2026-12-27 | README 英文产品页 + develop.md 中文开发文档 | 项目按开源产品运营：README 英文是对外窗口（产品介绍/下载/快速开始/FAQ，不堆技术细节，License 段原文不动），技术细节全部进根目录中文 develop.md |
+| 2026-12-27 | 产物改安装包 | Windows NSIS 安装程序（注册 `token-helper://` 协议）/ macOS DMG / Linux AppImage，替代 zip/tar 压缩包；打包逻辑抽到 `scripts/package.sh`，workflow 只调用脚本，改打包不用改 workflow |
+| 2026-12-27 | 对外英文 | commit message、README、Release 说明等对外文案用英文；内部文档 develop.md/visions.md/AGENTS.md 中文保留。历史中文 commit 不改写，本轮逐文件英文 commit 强更新一版 |
+
+## 变更记录
+
+每次推送批次在此追加一条（日期倒序）：日期、commit 短号、改了什么。
+
+| 日期 | Commit | 变更 |
+|---|---|---|
+| 2026-12-27 | 本轮逐文件提交（见仓库 commit 列表） | 文档定版（README 英文产品页、develop.md 中文）、安装包产物（NSIS/DMG/AppImage + `scripts/package.sh`）、Release 说明英文、逐文件英文 commit 强更新一版 |
+| 2026-12-27 | `79a1f03` | 第二期：Cursor Bridge、账号登录、钥匙串、deeplink、节点下发、更新检查、调试指南 + CI 三平台自动打包文档 |
+| 2026-12-27 | `89aff31` | 维护者手动添加 `.github/workflows/build.yml`（CI 自动打包发布启用） |
+| 2026-12-26 | `da8df6a` | MVP：一键配置 Claude Code/Codex/WorkBuddy/Gemini CLI/OpenCode、备份恢复、节点测速、模型拉取、连通性测试 |
+| 2026-12-26 | `30831d4` | 改用 PolyForm Noncommercial License 1.0.0，README 写入 License 段 |
 
 ## 第一期（MVP，本次交付）
 
@@ -43,7 +58,7 @@
 
 ## 待办（不阻塞小范围发布）
 
-- 服务端实现短码换取接口 + 控制台「一键配置」按钮；安装包注册 `token-helper://` 协议。
+- 服务端实现短码换取接口 + 控制台「一键配置」按钮；Windows NSIS 安装包已注册 `token-helper://` 协议，macOS Info.plist 声明待补。
 - 签名：macOS 配 secrets 启用签名+公证（会员已有）；Windows 购买 Certum 云签名 OV 后填 secrets。
 - Windows/macOS/Linux 真机打包与各客户端实测（`docs/调试指南.md` 清单）。
 - CI 首次运行验证：Actions 手动跑一次，确认 dev 预发布三平台产物齐全（见 `docs/ci-workflow.md` 首次验证）。
