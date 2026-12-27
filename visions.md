@@ -13,6 +13,8 @@
 
 | 日期 | 决策 | 说明 |
 |---|---|---|
+| 2026-12-27 | 本条提交 | 工具卡 logo 调整（用户定版）：ChatGPT/Codex 改浅色（浅薄荷底+青绿结形）、Gemini 改官方原色调（浅底+蓝紫粉渐变星形）、WorkBuddy 换官方应用图标形象（腾讯 WorkBuddy 青绿渐变猫头，按官方图标重绘内嵌 SVG 离线可用，商标仅指代识别）；深浅模式截图验证 |
+| 2026-12-27 | 本条提交 | 侧边栏分类定版：接入/工具/技能广场/设置/使用日志（接入保持配置中心+8卡，技能广场空状态占位后续逐步上架，设置/日志拆分归位）；工具区首个工具 Claude 桌面端汉化轻量补丁（中文 JSON 写资源目录+语言白名单 zh-CN+config locale，不改 app.asar 不重签名，一键应用/还原、备份、运行中拒绝、升级后可重跑；翻译资源 javaht/claude-desktop-zh-cn MIT 运行时下发+缓存+署名）；AGENTS 新增每批次临时开发包规则（推送后确认 dev CI 完成、报版本号+三平台直链供本地测试） |
 | 2026-12-27 | 本条提交 | 品牌 logo 定版（维护者上传 3 张同设计图至 docs/）：扁平透明版 `Code_Generated_Image (1).png` 为主 logo——应用图标（package.sh 内嵌 512px base64，DMG/NSIS/AppImage 自动生效）、界面左上角、README 顶部、favicon；带阴影版 `Code_Generated_Image.png` 留作展示/社交图；JPG 版留作不支持透明的场景。推送通道不支持二进制改名，三图暂保留原文件名，规范名映射 logo.png/logo-shadow.png/logo.jpg 待维护者网页端改名后同步引用 |
 | 2026-12-27 | 本条提交 | 产品原则定版入 AGENTS：所有工具一键配置零手动（用户不会改才有此工具）、差异内部消化/双名兼容、桥默认开启非实验、版本徽标、配置中心折叠、专属 Key——逐条核对实现一致 |
 | 2026-12-27 | 本条提交 | 工具卡官方 logo（simple-icons CC0：Claude Code/Claude 桌面端/Cursor/DeepSeek/Gemini/OpenCode；@lobehub/icons MIT：OpenAI；WorkBuddy 无可再分发图标源用品牌绿字母标兜底，内嵌 SVG 离线可用）；账号入口移侧边栏左下角（登录后头像/用户名+余额）；右上角帮助问号面板（步骤/FAQ/调试指南）；左上角应用名跟版本号，版本升 0.3.0（core.Version 单一来源，wails.json 同步）；深浅模式截图核查 |
@@ -22,7 +24,6 @@
 | 2026-12-26 | 许可证 PolyForm Noncommercial 1.0.0 | README 双语 License 段 + LICENSE 全文；商用需单独书面授权 |
 | 2026-12-26 | 默认自有 API + 预留第三方 | 预置 `ai.chongplus.plus`（高速节点）、`api.chongplus.plus`（主节点）；可填任意第三方 Base URL + Key，界面提示 Key 发往域名 |
 | 2026-12-26 | 节点远程下发启用 | 默认从本仓库 `nodes.json` 拉取（raw.githubusercontent），改仓库文件即更新节点；可覆盖/关闭，失败回退内置 |
-| 2026-12-27 | 每工具默认模型定版 | Claude Code/桌面端 claude-sonnet-5-5、ChatGPT/Codex gpt-6.2-sol、Gemini CLI gemini-4-neon、DeepSeek Harness deepseek-flash（V4.1 Flash 别名）、其余 gpt-6.2-sol；卡片可改并持久化，拉列表默认选中、不存在回退首个并提示；每批次交付 dev 临时开发包供本地测试 |
 | 2026-12-27 | 浏览器授权登录定版 | 基于用户 New API 平台（默认 https://ai.silicogrove.com，平台/授权路径可配置）：点登录开授权页带 state，网页确认跳 token-helper://auth 一次性短码，校验 state 兑换会话/Key/余额/分组；服务端独立小服务 server/token-helper-auth（不改官方源码、同域名反代、短码哈希一次性限流）待部署验证；密码登录/粘贴 Key/网页唤起回退 |
 | 2026-12-27 | Grok Build 本地桥默认开启（推翻旧决策） | 用户定版：「配置启动就直接默认把桥开启，用户想关可手动关，不写成实验功能；免费/未登录也要能用」。一张卡一键配置：终端版 ~/.grok/config.toml 保底 + 本地桥 127.0.0.1:18969 默认开启（启动/一键配置自动拉起，开关手动关并还原官方）+ 多策略修补桌面版（bundle JS+校验和、state.vscdb 目标键组合、settings、私有推理 TOML、旧版启动参数）。真机 3.36.4 只改 backend 键被本地拦截零请求，单键不够；拦截绕过组合证据来自公开教程行为，真机验证待日志迭代。恢复原样逐字还原 |
 | 2026-12-27 | 界面改版+二次简化 | 左侧导航（开始/工具/账号/设置）+ 顶部状态条 + 工具卡片网格，深浅色可切换；窗口 1180x780 可缩放/最大化/全屏，宽屏多列自适应（参考 cc-switch/AI-Helper 布局语言，不复制代码）；用户反馈太乱后撤 Grok 独立专区、去概览重复、降信息密度 |
@@ -39,11 +40,8 @@
 
 每次推送批次在此追加一条（日期倒序）：日期、commit 短号、改了什么。
 
-- 2026-12-27 本条提交：每工具默认模型（Claude Sonnet 5.5 / GPT 6.2 Sol / Gemini 4 Neon / DeepSeek V4.1 Flash deepseek-flash），卡片可改、回退提示。
-
 | 日期 | Commit | 变更 |
-| 2026-12-27 | 本条提交 | 侧边栏分类定版：接入/工具/技能广场/设置/使用日志（接入保持配置中心+8卡，技能广场空状态占位后续逐步上架，设置/日志拆分归位）；工具区首个工具 Claude 桌面端汉化轻量补丁（中文 JSON 写资源目录+语言白名单 zh-CN+config locale，不改 app.asar 不重签名，一键应用/还原、备份、运行中拒绝、升级后可重跑；翻译资源 javaht/claude-desktop-zh-cn MIT 运行时下发+缓存+署名）；AGENTS 新增每批次临时开发包规则（推送后确认 dev CI 完成、报版本号+三平台直链供本地测试） |
-| 2026-12-27 | 本条提交 | 工具卡 logo 调整（用户定版）：ChatGPT/Codex 改浅色（浅薄荷底+青绿结形）、Gemini 改官方原色调（浅底+蓝紫粉渐变星形）、WorkBuddy 换官方应用图标形象（腾讯 WorkBuddy 青绿渐变猫头，按官方图标重绘内嵌 SVG 离线可用，商标仅指代识别）；深浅模式截图验证 |
+|---|---|---|
 | 2026-12-27 | 本条提交 | 版本号规则：dev 打包自动注入 v<基础小版本>-dev.<CI run number>（当前基础 0.3.1，如 v0.3.1-dev.42），tag 正式版用 tag 版本，本地打包日期时分后缀；core.Version 改 var 由 package.sh -ldflags -X 注入，界面左上角/--version 一致；AGENTS 定版每批次交付报告版本号 |
 | 2026-12-27 | 本条提交 | 浏览器授权部署文档 docs/浏览器授权部署.md（照抄步骤：拉代码/环境变量/docker compose/Nginx·Caddy·Tunnel 反代/验证/排障，全占位符不写真实 IP 与隐私；全仓排查无真实 IP/隐私泄漏）+ AGENTS 部署指针与隐私红线 |
 | 2026-12-27 | 本条提交 | 浏览器授权登录（New API 平台，默认 ai.silicogrove.com 可配置）：state 防重放、token-helper://auth 一次性短码兑换会话/Key、登录后余额/累计/切分组/自动填 Key 拉模型；服务端交付物 server/token-helper-auth（授权页+短码签发/兑换+New API 会话对接、Docker/反代部署说明、单测），不改官方源码；密码登录与粘贴 Key 回退保留 |
