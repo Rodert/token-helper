@@ -119,16 +119,16 @@ bash scripts/package.sh linux/amd64      # AppImage
 
 ## CI 与发布
 
-`.github/workflows/build.yml` 在每次 push `main`、push `v*` tag、以及手动 workflow_dispatch 时运行：
+`.github/workflows/build.yml` 在每次 push `main`（只改 `**.md`/`docs/**`/`nodes.json`/`LICENSE` 的文档类 push 不触发，tag 不受 paths-ignore 影响）、push `v*` tag、以及手动 workflow_dispatch 时运行。test 与 build 并行，release 同时等两者，单测失败仍不发布：
 
-1. **test** —— 前端构建 + `go vet`/`go test`（Ubuntu 上带 `-tags webkit2_41`）。测试失败不打包。
+1. **test** —— 前端构建（tsc+vite）+ `go vet`/`go test ./internal/...`；不装 GTK/WebKit（根包由 build 矩阵编译）。
 2. **build** —— 矩阵：Windows amd64（`windows-latest`）、macOS universal（`macos-latest`，`darwin/universal`）、Linux amd64（`ubuntu-latest` + GTK/WebKit 依赖）。产物为安装包：`token-helper-windows-amd64-installer.exe`（NSIS，注册 `token-helper://` 协议）、`token-helper-macos-universal.dmg`（.app + Applications 快捷方式）、`token-helper-linux-amd64.AppImage`。打包逻辑全部在 `scripts/package.sh`（构建、签名占位、安装包制作），workflow 只调用脚本，改打包不用改 workflow。
 3. **release** —— 发布逻辑全部在 `scripts/release.sh`（生成 `SHA256SUMS.txt`、`gh` CLI + `GITHUB_TOKEN` 发布，`permissions: contents: write`），workflow 只调用脚本，改发布不用改 workflow：
    - push `main` → 更新滚动的 **`dev` 预发布**（产物覆盖，说明里写提交号；`dev` tag 本身停在首次创建处）；
    - push `v*` tag → 创建/更新该 tag 的正式 Release；
    - 上传后自动清理旧资产：删除 Release 中不在当前产物清单（三个安装包 + `SHA256SUMS.txt`）内的 `token-helper-*` 旧资产（如旧 zip/tar.gz）；非 `token-helper-` 前缀的手动上传文件不动，清理失败只警告不阻塞发布。
 
-Go 版本取自 `go.mod`（`go-version-file`），Node 24，Wails CLI 与 `go.mod` 版本锁定。同一 ref 的并发运行会取消旧的，只打包最新一次推送。
+Go 版本取自 `go.mod`（`go-version-file`，开模块/构建缓存），Node 24（npm 缓存），Wails CLI 与 `go.mod` 版本锁定且二进制走 actions/cache（key 含版本+OS+架构），appimagetool 同样缓存；Linux apt 只跑一次（`--no-install-recommends`、免 update、失败回退）；Windows 先查 runner 预装 NSIS 路径、找不到才 choco；wails build 带 `-m -nosyncgomod -skipbindings -trimpath -ldflags "-s -w"`，前端 `npm ci`；artifact 上传不压缩（`compression-level: 0`）；release 稀疏检出。同一 ref 的并发运行会取消旧的，只打包最新一次推送。
 
 **workflow 维护规则：** 维护者的自动化通道没有 `workflows` 权限，`.github/workflows/build.yml` 需手动维护。定版内容在 [`docs/ci-workflow.md`](docs/ci-workflow.md)，必须与仓库内文件逐字一致；改 CI 时先改文档，再由维护者手动提交 workflow 文件。自动化推送批次永不包含 `.github/workflows/`，也不得删除或覆盖它。
 

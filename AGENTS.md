@@ -28,7 +28,7 @@
 - 界面（2026-12-27 按用户参考图改版）：左侧导航（开始/工具/账号/设置，蓝紫渐变选中态，左下账号卡显示余额+累计已用）+ 顶部状态条 + 配置中心三步（选节点/Key/默认模型&测试）+ 工具卡片网格（副标题/状态徽标），深色海军蓝主视觉、浅色同步，深浅可切换（默认跟随系统）；窗口默认 1180x780、最小 900x620，可缩放/最大化/全屏，宽屏多列自适应不拉伸变形。
 - 填 API Key 自动拉模型（2026-12-27 用户定版）：粘贴/输入 Key 防抖后自动拉取该节点全部模型填充下拉并选默认，登录取 Key、切换节点/分组同样触发，失败人话提示不阻塞。未登录只凭 Key 查余额（GET /api/usage/token/，优先 user_quota 账户余额、否则令牌额度），查不到静默不报错；登录走账号路径（令牌选 Key+切分组），两路径左下账号卡展示统一。
 - **产品原则（2026-12-27 用户定版）：工具差异内部消化，用户无感知。** 某工具连接方式再特殊（如 Grok Build（原 Cursor）桌面手动填/套餐锁/终端版写配置），在 token-helper 里体验必须与其他工具一致：同一套卡片、同一种一键配置动作、同样的状态徽标与成功反馈；不拆成让用户选的卡、不把差异做成主流程分叉，细节只收进卡片展开面板的小字提示。其他工具同理。
-- CI 自动打包发布（2026-12-27 定版）：每次 push main 先跑单测再打包 Windows amd64 / macOS universal / Linux amd64，产物更新 Release 的 `dev` 滚动预发布；push `v*` tag 发正式版 Release；均附 SHA256SUMS.txt。产物为安装包：Windows NSIS 安装程序（注册 `token-helper://` 协议）/ macOS DMG / Linux AppImage；打包逻辑在 `scripts/package.sh`，workflow 只调用脚本。
+- CI 自动打包发布（2026-12-27 定版，提速同日）：push main 时单测与三平台打包（Windows amd64 / macOS universal / Linux amd64）并行、release 等两者都过（单测失败不发布），产物更新 Release 的 `dev` 滚动预发布；只改文档类文件（`**.md`/`docs/**`/`nodes.json`/`LICENSE`）不触发打包，tag 不受影响；push `v*` tag 发正式版 Release；均附 SHA256SUMS.txt。缓存（Go/npm/Wails CLI/appimagetool）与构建瘦身参数见 docs/ci-workflow.md。产物为安装包：Windows NSIS 安装程序（注册 `token-helper://` 协议）/ macOS DMG / Linux AppImage；打包逻辑在 `scripts/package.sh`，workflow 只调用脚本。
 - 对外文档（2026-12-27 定版）：项目按开源产品运营。`README.md` 是英文产品介绍页（对外窗口：定位、功能、下载、快速开始、首次打开放行、隐私、FAQ、路线图），不堆技术细节，License 段原文不动；全部技术细节（架构、配置写入表、安全规则、本地开发、CI/签名、服务端对接、贡献规范）放仓库根目录中文 `develop.md`（README 英文、develop.md 中文，2026-12-27 用户定版）。行为变更时两处同步。
 - 签名后置（2026-12-26 拍板）：先未签名小范围发布，不阻塞；已有付费 Apple Developer Program 会员，macOS 签名/公证配 secrets 即启用；Windows 倾向 Certum 3 年期云签名 OV，未购买。CI 签名步骤占位，secrets 未配自动跳过。
 

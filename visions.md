@@ -38,6 +38,7 @@
 
 | 日期 | Commit | 变更 |
 |---|---|---|
+| 2026-12-27 | 本条提交 | CI 打包提速：test 与 build 并行（release 等两者，单测失败不发布）、test 去 GTK/WebKit apt 只跑 ./internal/...、apt 只剩 Linux build 一次（--no-install-recommends 免 update）、setup-go 缓存、Wails CLI/appimagetool actions/cache、Windows 先查预装 NSIS、package.sh wails build 加 -m -nosyncgomod -skipbindings -trimpath -ldflags "-s -w"、前端 npm ci、paths-ignore 文档类 push 不打包（tag 不受影响）、artifact compression-level 0、release 稀疏检出；新版 workflow 待维护者手动粘贴更新（docs/ci-workflow.md 已同步逐字一致） |
 | 2026-12-27 | 本条提交 | 界面按用户参考图改版（深色海军蓝主视觉/蓝紫渐变选中态/配置中心三步/工具卡副标题与状态徽标/重新配置橙色/绿色连通性测试/左下账号卡余额+累计）；填 API Key 防抖自动拉取全部模型（登录取 Key、切换节点/分组同样触发，失败人话提示）；未登录只凭 Key 查余额（GET /api/usage/token/，优先 user_quota 账户余额、否则令牌额度，查不到静默），与登录路径展示统一 |
 | 2026-12-27 | 本条提交 | 账号登录增强：余额+累计已用按平台币种显示（/api/status quota_display_type，人民币 ¥ 不误标 $）；登录后自动填首个令牌 Key+拉模型直达工具一键配置；令牌分组切换（GET /api/user/self/groups + PUT /api/token/ 保留原有限制字段），切换后刷新模型并提示重新一键配置（Codex 多分组） |
 | 2026-12-27 | 本条提交 | 补齐工具清单：新增 Claude 桌面端卡（内部生成第三方推理 gateway 导入配置+一键复制引导，不误写 MCP 配置，测试走 anthropic-messages）、DeepSeek Harness 卡（`~/.dsh` cordis.patch.yml provider + agent-default-model + .credentials.yaml refs，双文件备份恢复）；ChatGPT/Codex 共用 `~/.codex/config.toml` 保持一张卡改名「ChatGPT / Codex」。差异内部消化、用户无感知 |
