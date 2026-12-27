@@ -1,5 +1,7 @@
 // Typed wrappers around the Wails bindings exposed by app.go.
 // Wails 绑定桥：桌面环境走 window.go.main.App，浏览器预览时用假数据兜底。
+export interface BuildInfo { version: string; commit: string; builtAt: string }
+
 export interface ToolStatus {
   id: string; name: string; installed: boolean; configPath: string;
   configured: boolean; currentBase: string; currentModel: string;
@@ -96,7 +98,8 @@ export const api = {
     call<TokenUsageInfo>("TokenUsage", () => { throw new Error("预览模式"); }, baseUrl, apiKey),
   handleDeeplink: (raw: string) => call<ExchangeResult>("HandleDeeplink", () => { throw new Error("预览模式"); }, raw),
   checkUpdate: () => call<UpdateInfo>("CheckUpdate", () => ({ current: "0.3.0", latest: "", hasUpdate: false, url: "https://github.com/Rodert/token-helper/releases", message: "预览模式" })),
-  getVersion: () => call<string>("GetVersion", () => "0.3.0"),
+  getVersion: () => call<string>("GetVersion", () => "0.3.1-dev.0+preview"),
+  getBuildInfo: () => call<BuildInfo>("GetBuildInfo", () => ({ version: "0.3.1-dev.0+preview", commit: "preview", builtAt: "preview" })),
   savePreferences: (keep: boolean, platform: string, authPath: string) =>
     call<void>("SavePreferences", () => undefined, keep, platform, authPath),
   claudeZhStatus: () => call<ClaudeZhStatus>("GetClaudeZhStatus", () => ({ installed: true, applied: false, running: false, message: "未汉化。点一键汉化自动完成，重启 Claude 桌面端生效" })),

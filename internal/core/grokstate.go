@@ -28,8 +28,8 @@ import (
 // ErrGrokDesktopNotFound 桌面版状态库不存在（未安装或路径变化）。
 var ErrGrokDesktopNotFound = errors.New("未找到 Grok Build 桌面版状态库")
 
-// ErrGrokClientRunning 客户端运行中，拒绝修补/还原（防锁与回写覆盖）。
-var ErrGrokClientRunning = errors.New("Grok Build 正在运行，请先完全退出 Grok Build，再重新一键配置")
+// ErrGrokClientRunning 自动退出客户端失败（有未确认弹窗等）。
+var ErrGrokClientRunning = errors.New("Grok Build 未能自动退出（可能有未确认的弹窗），请处理后重试")
 
 // grokPatchKeys 修补目标键全集：后端指向 + 本地账号/套餐状态。
 // storedServerBackendUrl / stripeMembershipType 为用户真机实测键名
@@ -118,6 +118,62 @@ func (e *Engine) grokClientRunning() bool {
 	return detectGrokClientProcess()
 }
 
+// quitGrokClient 自动完全退出客户端（零手动：配置前自动关、配置后自动重开）。
+func (e *Engine) quitGrokClient() error {
+	if e.GrokQuitOverride != nil {
+		return e.GrokQuitOverride()
+	}
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("osascript", "-e", `tell application "Cursor" to quit`)
+	case "windows":
+		cmd = exec.Command("taskkill", "/IM", "Cursor.exe")
+	default:
+		cmd = exec.Command("pkill", "-f", "Cursor")
+	}
+	_ = cmd.Run()
+	for i := 0; i < 50; i++ {
+		if !e.grokClientRunning() {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return ErrGrokClientRunning
+}
+
+func (e *Engine) launchGrokClient() {
+	if e.GrokLaunchOverride != nil {
+		e.GrokLaunchOverride()
+		return
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		_ = exec.Command("open", "-a", "Cursor").Start()
+	case "windows":
+		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+			_ = exec.Command(filepath.Join(local, "Programs", "cursor", "Cursor.exe")).Start()
+		}
+	default:
+		_ = exec.Command("cursor").Start()
+	}
+}
+
+// withGrokClientStopped 运行中先自动退出，fn 完成后自动重开。
+func (e *Engine) withGrokClientStopped(fn func() error) error {
+	wasRunning := e.grokClientRunning()
+	if wasRunning {
+		if err := e.quitGrokClient(); err != nil {
+			return err
+		}
+	}
+	err := fn()
+	if wasRunning {
+		e.launchGrokClient()
+	}
+	return err
+}
+
 func detectGrokClientProcess() bool {
 	if runtime.GOOS == "windows" {
 		out, err := exec.Command("tasklist", "/FO", "CSV", "/NH").Output()
@@ -159,7 +215,13 @@ func processListHasGrok(output string) bool {
 
 type grokStateValue struct {
 	Present bool   `json:"present"`
-	Value   []byte `json:"value,omitempty"` // JSON 中 base64，blob 逐字保存
+	Value   []byte `json:"value,omitempty"` // JSON 中 base64，逐字保存
+	// Type 是 sqlite 存储类型（text/blob）。必须原样写回：把文本键
+	// 以 []byte 写入会变成 blob，客户端 storage 初始化读到 Buffer
+	// 调 startsWith 直接失败（2026-12-27 真机 unable to open local
+	// storage 根因）。旧快照无此字段时按可打印 UTF-8 推断为 text，
+	// 顺带修复已被旧版写成 blob 的键。
+	Type string `json:"type,omitempty"`
 }
 
 type grokStateSnapshot struct {
@@ -185,14 +247,15 @@ func readGrokKeys(tx *sql.Tx, keys []string) (map[string]grokStateValue, error) 
 	out := map[string]grokStateValue{}
 	for _, k := range keys {
 		var v []byte
-		err := tx.QueryRow(`SELECT value FROM ItemTable WHERE key=?`, k).Scan(&v)
+		var typ string
+		err := tx.QueryRow(`SELECT value, typeof(value) FROM ItemTable WHERE key=?`, k).Scan(&v, &typ)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			out[k] = grokStateValue{Present: false}
 		case err != nil:
 			return nil, err
 		default:
-			out[k] = grokStateValue{Present: true, Value: append([]byte(nil), v...)}
+			out[k] = grokStateValue{Present: true, Value: append([]byte(nil), v...), Type: typ}
 		}
 	}
 	return out, nil
@@ -206,8 +269,13 @@ func writeGrokKeys(tx *sql.Tx, values map[string]grokStateValue) error {
 			}
 			continue
 		}
+		// 文本键必须以 string 绑定（text 存储类），blob 键才用 []byte。
+		var bind any = string(v.Value)
+		if v.Type == "blob" {
+			bind = v.Value
+		}
 		if _, err := tx.Exec(`INSERT INTO ItemTable(key,value) VALUES(?,?)
-			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, v.Value); err != nil {
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, bind); err != nil {
 			return err
 		}
 	}
@@ -223,15 +291,18 @@ func (e *Engine) PatchGrokDesktop(instanceToken string, port int, model string) 
 	if err != nil {
 		return err
 	}
-	if e.grokClientRunning() {
-		return ErrGrokClientRunning
-	}
+	return e.withGrokClientStopped(func() error {
+		return e.patchGrokDesktopStopped(dbPath, instanceToken, port, model)
+	})
+}
+
+func (e *Engine) patchGrokDesktopStopped(dbPath, instanceToken string, port int, model string) error {
 	if err := e.patchGrokBundle(port); err != nil {
 		return err
 	}
 	values := map[string]grokStateValue{}
 	for k, v := range grokPatchValues(instanceToken, port) {
-		values[k] = grokStateValue{Present: true, Value: []byte(v)}
+		values[k] = grokStateValue{Present: true, Value: []byte(v), Type: "text"}
 	}
 	if err := e.applyGrokState(dbPath, values, true); err != nil {
 		_ = e.restoreGrokBundle()
@@ -258,9 +329,12 @@ func (e *Engine) RestoreGrokDesktop() error {
 		_ = os.Remove(e.grokPrivateInferencePath())
 		return err
 	}
-	if e.grokClientRunning() {
-		return ErrGrokClientRunning
-	}
+	return e.withGrokClientStopped(func() error {
+		return e.restoreGrokDesktopStopped(dbPath)
+	})
+}
+
+func (e *Engine) restoreGrokDesktopStopped(dbPath string) error {
 	if err := e.restoreGrokStateOnly(dbPath); err != nil {
 		return err
 	}
@@ -330,6 +404,13 @@ func (e *Engine) applyGrokState(dbPath string, values map[string]grokStateValue,
 			}
 			snapCreated = true
 		}
+	}
+	// 每次写入前另存带时间戳的历史快照（可追溯，不覆盖旧版）。
+	hist := grokStateSnapshot{DBPath: dbPath, CreatedAt: time.Now(), Values: current}
+	if data, err := json.MarshalIndent(hist, "", "  "); err == nil {
+		histPath := filepath.Join(e.BackupDir(), "grok-build", "history",
+			time.Now().Format("20060102-150405.000")+"-state-snapshot.json")
+		_ = writeFileAtomic(histPath, append(data, '\n'), 0o600)
 	}
 	rollback := func(err error) error {
 		_ = tx.Rollback()

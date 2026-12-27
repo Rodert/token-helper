@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LOGO_DATA_URI } from "./logo";
 import { ToolLogoIcon } from "./icons";
-import { api, AccountInfo, BridgeStatus, ClaudeZhStatus, GrokDesktopStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo, BackupVersion } from "./api";
+import { api, AccountInfo, BridgeStatus, ClaudeZhStatus, GrokDesktopStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo, BackupVersion, BuildInfo } from "./api";
 
 interface LogLine { time: string; text: string; ok: boolean }
 
@@ -74,6 +74,7 @@ export default function App() {
   const [selectedToken, setSelectedToken] = useState(0);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [version, setVersion] = useState("");
+  const [buildInfo, setBuildInfo] = useState<BuildInfo | null>(null);
   const [tests, setTests] = useState<Record<string, TestResult>>({});
   const [copied, setCopied] = useState("");
   const [openPanel, setOpenPanel] = useState("");
@@ -136,6 +137,7 @@ export default function App() {
       if (s.username) setUsername(s.username);
       if (s.secretWarning) setSecretWarning(s.secretWarning);
       setVersion(await api.getVersion().catch(() => ""));
+      setBuildInfo(await api.getBuildInfo().catch(() => null));
       // 启动静默检查更新：有新版本时左上角版本徽标变橙色，点击打开下载页。
       if (new URLSearchParams(window.location.search).get("mockUpdate") === "1") {
         setUpdate({ current: "0.3.0", latest: "0.4.0", hasUpdate: true, url: "https://github.com/Rodert/token-helper/releases", message: "有新版本 v0.4.0（当前 v0.3.0），点击打开下载页" });
@@ -858,7 +860,8 @@ export default function App() {
             <div className="section-head"><h2>设置</h2></div>
             <div className="panel">
                 <h3>更新与关于</h3>
-                <p className="hint">token-helper{version ? ` v${version}` : ""} · 有新版本时左上角版本徽标会变橙色，点击即可更新。窗口可拖动缩放，顶部按钮可最大化/全屏。配置写入前自动备份到 <code>~/.token-helper/backups</code>，恢复按钮回到修改前状态。</p>
+                <p className="hint">有新版本时左上角版本徽标会变橙色，点击即可更新。窗口可拖动缩放，顶部按钮可最大化/全屏。配置写入前自动备份到 <code>~/.token-helper/backups</code>，恢复按钮回到修改前状态。</p>
+                <p className="hint">构建信息：版本 <code>v{buildInfo?.version || version}</code> · commit <code>{buildInfo?.commit || "unknown"}</code> · 构建时间 <code>{buildInfo?.builtAt || "unknown"}</code></p>
             </div>
           </section>
           )}
@@ -866,6 +869,7 @@ export default function App() {
           {active === "logs" && (
           <section id="logs">
             <div className="section-head"><h2>使用日志</h2><p>本机操作记录，不含明文 Key</p></div>
+            <div className="panel"><p className="hint">构建信息：版本 <code>v{buildInfo?.version || version}</code> · commit <code>{buildInfo?.commit || "unknown"}</code> · 构建时间 <code>{buildInfo?.builtAt || "unknown"}</code></p></div>
             <div className="panel">
                 <h3>操作日志</h3>
                 {logs.length === 0

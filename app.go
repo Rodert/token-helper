@@ -296,6 +296,9 @@ func (a *App) CheckUpdate() *core.UpdateInfo { return core.CheckUpdate(a.ctx) }
 // GetVersion 当前版本。
 func (a *App) GetVersion() string { return core.Version }
 
+// GetBuildInfo 详细构建信息（版本+commit+构建时间，界面完整露出）。
+func (a *App) GetBuildInfo() core.BuildInfo { return core.CurrentBuildInfo() }
+
 // SavePreferences 保存偏好（关窗口保持本地桥 / 平台地址 / 授权路径）。
 func (a *App) SavePreferences(keepBridgeOnClose bool, platformURL, authPath string) error {
 	s, _ := a.engine.LoadSettings()

@@ -114,6 +114,22 @@ const BaseVersion = "0.3.1"
 // 每次打包可区分；tag 正式版注入 tag 版本（如 0.3.1）；本地构建为 dev 后缀。
 var Version = BaseVersion + "-dev"
 
+// BuildCommit / BuildTime 构建时由 scripts/package.sh 注入，界面完整露出
+// 详细版本号（v<版本>-dev.<run>+<commit>）方便定位问题。
+var BuildCommit = "unknown"
+var BuildTime = "unknown"
+
+// BuildInfo 详细构建信息（设置/日志页展示，不截断）。
+type BuildInfo struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+	BuiltAt string `json:"builtAt"`
+}
+
+func CurrentBuildInfo() BuildInfo {
+	return BuildInfo{Version: Version, Commit: BuildCommit, BuiltAt: BuildTime}
+}
+
 // ToolStatus 描述一个工具的探测结果与当前配置摘要（不含明文 Key）。
 type ToolStatus struct {
 	ID           ToolID `json:"id"`
@@ -166,6 +182,8 @@ type Engine struct {
 	ClaudeZhResourcesDir  string
 	ClaudeRunningOverride *bool
 	GrokProcessCheck      func() bool
+	GrokQuitOverride      func() error // 测试注入：自动退出客户端
+	GrokLaunchOverride    func()       // 测试注入：自动重开客户端
 	secretBox             *secretBox
 	bridge                *Bridge
 	account               *AccountClient

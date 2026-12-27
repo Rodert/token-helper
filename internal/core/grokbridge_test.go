@@ -36,12 +36,14 @@ func makeGrokFixture(t *testing.T, e *Engine) (dbPath, appDir string) {
 	if _, err := db.Exec(`CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value BLOB)`); err != nil {
 		t.Fatal(err)
 	}
-	seed := map[string][]byte{
-		"cursorAuth/storedServerBackendUrl": []byte("https://api2.cursor.sh"),
-		"cursorAuth/accessToken":            []byte("REAL-LOGIN-TOKEN"),
-		"cursorAuth/stripeMembershipType":   []byte("free"),
-		"composer.composerData":             []byte(`{"allComposers":[]}`),
-		"blob.key":                          {0x00, 0xff, 0x01},
+	// 真实库中账号键是 TEXT 存储类；以 string 种子（旧版以 []byte
+	// 写入变成 blob 是真机 storage 损坏根因，单测必须覆盖类型）。
+	seed := map[string]any{
+		"cursorAuth/storedServerBackendUrl": "https://api2.cursor.sh",
+		"cursorAuth/accessToken":            "REAL-LOGIN-TOKEN",
+		"cursorAuth/stripeMembershipType":   "free",
+		"composer.composerData":             `{"allComposers":[]}`,
+		"blob.key":                          []byte{0x00, 0xff, 0x01},
 		// refreshToken / stripeMembershipAuthId / cachedEmail 等故意缺失
 	}
 	for k, v := range seed {
@@ -75,6 +77,20 @@ func makeGrokFixture(t *testing.T, e *Engine) (dbPath, appDir string) {
 	e.GrokAppDir = appDir
 	e.GrokProcessCheck = func() bool { return false }
 	return dbPath, appDir
+}
+
+func readStateType(t *testing.T, dbPath, key string) string {
+	t.Helper()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var typ string
+	if err := db.QueryRow(`SELECT typeof(value) FROM ItemTable WHERE key=?`, key).Scan(&typ); err != nil {
+		t.Fatal(err)
+	}
+	return typ
 }
 
 func readStateKey(t *testing.T, dbPath, key string) ([]byte, bool) {
@@ -112,6 +128,11 @@ func TestGrokPatchAndRestoreVerbatim(t *testing.T) {
 	}
 	if v, _ := readStateKey(t, dbPath, "cursorAuth/accessToken"); !validLocalAccountToken(string(v), "th-testtoken") {
 		t.Fatalf("本地令牌校验失败: %s", v)
+	}
+	for _, k := range grokPatchKeys {
+		if typ := readStateType(t, dbPath, k); typ != "text" {
+			t.Fatalf("修补键 %s 存储类型应为 text，实际 %s（blob 会让客户端 storage 初始化失败）", k, typ)
+		}
 	}
 	if v, _ := readStateKey(t, dbPath, "cursorAuth/stripeMembershipType"); string(v) != "pro" {
 		t.Fatalf("会员键: %s", v)
@@ -152,6 +173,9 @@ func TestGrokPatchAndRestoreVerbatim(t *testing.T) {
 	if v, _ := readStateKey(t, dbPath, "cursorAuth/storedServerBackendUrl"); string(v) != "https://api2.cursor.sh" {
 		t.Fatalf("backend 未还原官方: %s", v)
 	}
+	if typ := readStateType(t, dbPath, "cursorAuth/accessToken"); typ != "text" {
+		t.Fatalf("还原后 accessToken 类型应为 text，实际 %s", typ)
+	}
 	if v, _ := readStateKey(t, dbPath, "cursorAuth/accessToken"); string(v) != "REAL-LOGIN-TOKEN" {
 		t.Fatalf("真实令牌未逐字还原: %s", v)
 	}
@@ -181,15 +205,25 @@ func TestGrokPatchAndRestoreVerbatim(t *testing.T) {
 	}
 }
 
-func TestGrokPatchRefusesWhileClientRunning(t *testing.T) {
+func TestGrokPatchAutoQuitsAndRelaunchesClient(t *testing.T) {
 	e := testEngine(t)
 	makeGrokFixture(t, e)
-	e.GrokProcessCheck = func() bool { return true }
-	if err := e.PatchGrokDesktop("th-x", DefaultBridgePort, "m"); err != ErrGrokClientRunning {
-		t.Fatalf("运行中应拒绝修补: %v", err)
+	running := true
+	launched := 0
+	e.GrokProcessCheck = func() bool { return running }
+	e.GrokQuitOverride = func() error { running = false; return nil }
+	e.GrokLaunchOverride = func() { launched++; running = true }
+	if err := e.PatchGrokDesktop("th-x", DefaultBridgePort, "m"); err != nil {
+		t.Fatalf("运行中应自动退出后修补: %v", err)
 	}
-	if err := e.RestoreGrokDesktop(); err != ErrGrokClientRunning {
-		t.Fatalf("运行中应拒绝还原: %v", err)
+	if launched != 1 {
+		t.Fatalf("修补后应自动重开，launched=%d", launched)
+	}
+	if err := e.RestoreGrokDesktop(); err != nil {
+		t.Fatalf("运行中应自动退出后还原: %v", err)
+	}
+	if launched != 2 {
+		t.Fatalf("还原后应自动重开，launched=%d", launched)
 	}
 }
 
@@ -425,13 +459,13 @@ func TestBridgeEnabledStateMachine(t *testing.T) {
 	if v, _ := readStateKey(t, dbPath, "cursorAuth/storedServerBackendUrl"); string(v) != "http://127.0.0.1:18969" {
 		t.Fatalf("再开启后 backend: %s", v)
 	}
-	// 客户端运行中手动关：报错且状态不变（桥保持运行）
-	e.GrokProcessCheck = func() bool { return true }
-	if _, err := e.SetGrokBridgeEnabled(false); err != ErrGrokClientRunning {
-		t.Fatalf("运行中关闭应报错: %v", err)
-	}
-	if !e.BridgeStatus().Running {
-		t.Fatal("关闭失败时桥应保持运行")
+	// 客户端运行中手动关：自动退出客户端后还原并重开
+	running := true
+	e.GrokProcessCheck = func() bool { return running }
+	e.GrokQuitOverride = func() error { running = false; return nil }
+	e.GrokLaunchOverride = func() { running = true }
+	if _, err := e.SetGrokBridgeEnabled(false); err != nil {
+		t.Fatalf("运行中关闭应自动退出后还原: %v", err)
 	}
 	e.GrokProcessCheck = func() bool { return false }
 	_ = e.RestoreGrokDesktop()
