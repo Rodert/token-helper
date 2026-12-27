@@ -8,9 +8,18 @@
   "frontend:dev:watcher": "npm run dev",
   "frontend:install": "npm install",
   "info": {
-    "comments": "一键配置 Claude Code、Codex、WorkBuddy 等 AI 工具的本地助手",
+    "comments": "One-click API key setup for AI coding tools",
     "productName": "token-helper",
-    "productVersion": "0.2.0"
+    "productVersion": "0.2.0",
+    "companyName": "JavaPub",
+    "copyright": "Copyright (c) 2026 JavaPub",
+    "protocols": [
+      {
+        "scheme": "token-helper",
+        "description": "token-helper protocol",
+        "role": "Editor"
+      }
+    ]
   },
   "name": "token-helper",
   "outputfilename": "token-helper"
