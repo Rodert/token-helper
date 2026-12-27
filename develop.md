@@ -1,0 +1,166 @@
+# token-helper 开发文档
+
+面向贡献者与维护者的技术文档。产品介绍、下载与用户使用说明见 [README.md](README.md)（英文）。项目规则见 [AGENTS.md](AGENTS.md)，决策台账见 [visions.md](visions.md)。
+
+## 架构
+
+token-helper 是用 [Wails v2](https://wails.io) 构建的桌面应用（Go 后端 + React/TypeScript 前端）。核心逻辑与 UI 解耦，可用 mock 上游单测，不需要真实 API Key。
+
+```
+┌─────────────────────────────────────────────┐
+│ frontend/  React + TypeScript 界面          │
+│   节点选择、Key/模型面板、工具卡片、操作日志 │
+├─────────────────────────────────────────────┤
+│ app.go     Wails 绑定层（薄）               │
+├─────────────────────────────────────────────┤
+│ internal/core/  全部业务逻辑               │
+│   工具探测与配置写入、备份/恢复、节点列表、  │
+│   模型拉取、连通性测试、账号登录、          │
+│   Cursor Bridge、deeplink、密钥存储、更新检查│
+└─────────────────────────────────────────────┘
+```
+
+- `main.go` —— Wails 入口、单实例处理、deeplink 参数转发。
+- `app.go` —— 把 core 函数暴露给前端，自身不含业务逻辑。
+- `internal/core/` —— 全部可测逻辑：配置合并/写入、备份/恢复、HTTP 客户端、Cursor 本地 Bridge、密钥存储。
+
+## 仓库结构
+
+| 路径 | 内容 |
+|---|---|
+| `main.go`、`app.go` | Wails 入口与前端绑定 |
+| `internal/core/` | 核心逻辑与单元测试（`core_test.go`、`phase2_test.go`） |
+| `frontend/src/` | React 界面（`App.tsx`、`api.ts`、样式） |
+| `nodes.json` | 预置节点列表，应用运行时拉取（见下文） |
+| `docs/ci-workflow.md` | CI workflow 内容与维护规则 |
+| `scripts/package.sh` | 三平台构建与安装包打包脚本（CI 调用） |
+| `build/appicon.png` | 应用图标（AppImage/安装包用） |
+| `build/windows/installer/` | NSIS 安装包模板（注册 `token-helper://` 协议） |
+| `docs/服务端对接.md` | 网页一键唤起 + 账号登录的服务端规格 |
+| `docs/调试指南.md` | 真机验证打勾清单 |
+| `AGENTS.md` | 项目规则（改动前必读） |
+| `visions.md` | 决策台账与阶段计划 |
+
+## 各工具配置写入方式
+
+所有写入遵循同一契约：**合并写入，不整体替换**——只改托管字段，保留用户其他设置与注释；首次写入前把原文件快照到 `~/.token-helper/backups/<tool>/`（重复配置不覆盖原始快照）；原子写（临时文件 + rename），权限 `0600`；解析失败时原文件保持不动并报错。**恢复**把快照写回（包括删除原本不存在的文件）。
+
+| 工具 | 配置文件 | 写入内容 |
+|---|---|---|
+| Claude Code | `~/.claude/settings.json` | `env.ANTHROPIC_BASE_URL`、`env.ANTHROPIC_AUTH_TOKEN`、`env.ANTHROPIC_MODEL` |
+| Codex / ChatGPT 桌面端 | `~/.codex/config.toml` | `model_provider` + `[model_providers.token-helper]`（`base_url` 带 `/v1`、`wire_api = "responses"`、`experimental_bearer_token`）。定向文本编辑，保留注释与其他段落；刻意不用 TOML 序列化库。 |
+| WorkBuddy | `~/.workbuddy/models.json`（兼容旧路径 `~/.workbuddy-ai`） | 托管条目（`token-helper:<model>`）置顶，保留手动添加的模型；数组与对象两种文件形态都处理。 |
+| Gemini CLI | `~/.gemini/.env` | `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL`。定向行编辑，保留其他行。 |
+| OpenCode | `~/.config/opencode/opencode.json` | `provider.token-helper`（`@ai-sdk/openai-compatible`） |
+| Cursor | `~/.token-helper/cursor_config.json` + 本地 Bridge | Cursor 没有直接的自定义端点配置，应用在本机 `127.0.0.1` 跑一个 OpenAI 兼容 Bridge（chat/models/responses/embeddings，流式 SSE、工具调用、图片透传），用户把 Cursor 官方 BYOK 设置指向它：Override OpenAI Base URL = `http://127.0.0.1:<port>/v1`，API Key = Bridge 实例令牌。端口自动避让（默认 18969）；Bridge 校验实例令牌与 Host/Origin，上游设置热更新，关窗口可后台保持。**永不修补 Cursor 客户端文件**——其私有协议深度接入已评估并否决（随版本易失效、风险高）。 |
+
+## Key 处理与安全规则
+
+- Key、账号会话与 Bridge 令牌优先存**系统钥匙串**（`zalando/go-keyring`：macOS Keychain / Windows 凭据管理器 / Linux Secret Service）。钥匙串不可用时回退 `~/.token-helper/secrets.json`（`0600`）并在界面提示。`~/.token-helper/settings.json` 永不含明文 Key；旧版明文 Key 自动迁移进钥匙串并清除。
+- Key 永不出现在日志、错误信息与探测结果中；上游错误回显 Key 时，展示前必须抹除。
+- 节点测速**不带 Key**。连通性测试按工具协议发一条最小流式请求（Anthropic Messages / OpenAI Responses / Chat Completions）并返回首包耗时——消耗极少量真实额度。
+- 账号登录或网页唤起拿到的 Key 只发往该平台自有域名。填写自定义第三方端点时，界面明确提示 Key 将发往的域名。
+- deeplink 永不接受明文 Key：`token-helper://configure` 链接携带 `key`/`token`/`secret`/`password` 参数直接拒绝（见下文服务端对接）。
+
+## 预置节点与远程节点列表
+
+内置预置端点：`https://ai.chongplus.plus`（推荐）与 `https://api.chongplus.plus`（备用）。应用启动时从本仓库拉取 [`nodes.json`](nodes.json)（`https://raw.githubusercontent.com/Rodert/token-helper/main/nodes.json`），节点变更无需发新版；拉取结果经校验（仅 HTTPS、去重、数量上限），失败回退内置列表。远程地址可覆盖或关闭。界面始终可填自定义第三方端点。
+
+## 本地开发
+
+环境要求：
+
+| 工具 | 版本 |
+|---|---|
+| Go | 1.26+（与 `go.mod` 对齐） |
+| Node | 24 |
+| Wails CLI | v2.17.4（与 `go.mod` 对齐）：`go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4` |
+| Windows | WebView2 Runtime（Windows 11 内置）；本地构建需 gcc (mingw)，或走 CI |
+| macOS | Xcode Command Line Tools |
+| Linux | `libgtk-3-dev`、`libwebkit2gtk-4.1-dev`、`build-essential`、`pkg-config` |
+
+```bash
+git clone https://github.com/Rodert/token-helper.git
+cd token-helper
+
+# 核心测试与 vet（全部 mock 上游，不发真实请求）
+go test ./...
+go vet ./...
+
+# Linux 上根包链接 GTK/WebKit，需加 build tag：
+go test -tags webkit2_41 ./...
+go vet -tags webkit2_41 ./...
+
+# 前端（类型检查 + 构建）
+cd frontend && npm install && npm run build && cd ..
+
+# 桌面应用：开发模式（热重载）/ 本地打包（产物在 build/bin/）
+wails dev
+wails build
+wails build -platform windows/amd64
+wails build -platform darwin/universal   # Intel + Apple 芯片通用包
+wails build -platform linux/amd64 -tags webkit2_41
+
+# 三平台安装包（与 CI 相同入口，产物在 dist/）
+bash scripts/package.sh windows/amd64    # NSIS 安装程序（需 makensis）
+bash scripts/package.sh darwin/universal # DMG
+bash scripts/package.sh linux/amd64      # AppImage
+```
+
+## 测试要求
+
+- 推送前 `go test ./...`、`go vet ./...` 与前端构建（`npm run build`，含 `tsc`）必须全过。
+- 配置合并/备份恢复、各工具格式、模型拉取与连通性测试必须有 **mock 上游**单元测试。开发与自动化测试禁止用真实 Key 发付费请求。
+- 已覆盖边界：配置损坏（JSON/TOML）、只读文件、无备份恢复、节点地址规范化、deeplink 携带明文 Key、Bridge 未授权请求、Key 不泄露、钥匙串回退、远程节点校验与回退、版本比较。
+- Windows/macOS 打包与真实客户端效果只能在对应系统验证（清单见 `docs/调试指南.md`）。没在真机跑过，不许声称该平台打包可用。
+
+## CI 与发布
+
+`.github/workflows/build.yml` 在每次 push `main`、push `v*` tag、以及手动 workflow_dispatch 时运行：
+
+1. **test** —— 前端构建 + `go vet`/`go test`（Ubuntu 上带 `-tags webkit2_41`）。测试失败不打包。
+2. **build** —— 矩阵：Windows amd64（`windows-latest`）、macOS universal（`macos-latest`，`darwin/universal`）、Linux amd64（`ubuntu-latest` + GTK/WebKit 依赖）。产物为安装包：`token-helper-windows-amd64-installer.exe`（NSIS，注册 `token-helper://` 协议）、`token-helper-macos-universal.dmg`（.app + Applications 快捷方式）、`token-helper-linux-amd64.AppImage`。打包逻辑全部在 `scripts/package.sh`（构建、签名占位、安装包制作），workflow 只调用脚本，改打包不用改 workflow。
+3. **release** —— 附 `SHA256SUMS.txt`，用 `gh` CLI + `GITHUB_TOKEN` 发布（`permissions: contents: write`）：
+   - push `main` → 更新滚动的 **`dev` 预发布**（产物覆盖，说明里写提交号；`dev` tag 本身停在首次创建处）；
+   - push `v*` tag → 创建/更新该 tag 的正式 Release。
+
+Go 版本取自 `go.mod`（`go-version-file`），Node 24，Wails CLI 与 `go.mod` 版本锁定。同一 ref 的并发运行会取消旧的，只打包最新一次推送。
+
+**workflow 维护规则：** 维护者的自动化通道没有 `workflows` 权限，`.github/workflows/build.yml` 需手动维护。定版内容在 [`docs/ci-workflow.md`](docs/ci-workflow.md)，必须与仓库内文件逐字一致；改 CI 时先改文档，再由维护者手动提交 workflow 文件。自动化推送批次永不包含 `.github/workflows/`，也不得删除或覆盖它。
+
+## 代码签名（计划中，占位已就绪）
+
+当前产物未签名，首次打开的系统警告与用户放行步骤见 README。workflow 里已有签名步骤，配好 secrets 自动启用——在此之前自动跳过，未签名产物照常发布。
+
+- **macOS**（已有付费 Apple Developer Program 会员）：secrets 为 `MACOS_CERT_P12_BASE64`、`MACOS_CERT_PASSWORD`、`MACOS_SIGN_IDENTITY`、`APPLE_API_KEY_BASE64`、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER_ID`。`scripts/package.sh` 把 Developer ID 证书导入临时钥匙串，hardened runtime 签名，`notarytool` 公证，`stapler` 装订票据。配置步骤见 `docs/调试指南.md` 第 6 节。
+- **Windows**（证书未购买；倾向 Certum 3 年期云签名 OV）：secrets 为 `WINDOWS_CERT_PFX_BASE64`、`WINDOWS_CERT_PASSWORD`。`scripts/package.sh` 用 `signtool` 签 NSIS 安装包 exe（SHA-256 + 时间戳）；若云签名服务需专用工具，替换该条命令即可，secrets 命名沿用。
+
+## 服务端对接
+
+两个功能与平台服务端交互，完整规格见 [`docs/服务端对接.md`](docs/服务端对接.md)。
+
+**网页一键唤起（客户端就绪，服务端待对接）。** 网页控制台打开 `token-helper://configure?code=<一次性短码>&node=<端点>`。应用通过 `POST /api/token-helper/exchange` 兑换短时、单次使用的短码（≤5 分钟、≥128 位熵、服务端只存哈希），拿到 `{api_key, base_url, model}` 预填界面。链接携带明文 Key 直接拒绝。`token-helper://` 协议注册由 Windows NSIS 安装包自动完成（HKCU，卸载清除），macOS 需 Info.plist 声明；调试期手动注册方法见 `docs/调试指南.md` 第 5 节。
+
+**账号登录（New API 风格接口）。** 客户端直接用平台现有接口，服务端无需改造：
+
+| 接口 | 用途 |
+|---|---|
+| `POST /api/user/login` | 用户名/密码登录（会话 cookie） |
+| `GET /api/user/self` | 用户信息 / 余额（`quota`、`used_quota`） |
+| `GET /api/status` | `quota_per_unit`，余额换算 |
+| `GET /api/token/?p=0&size=100` | 令牌列表（Key 可能脱敏） |
+| `POST /api/token/:id/key` | 取令牌明文 Key |
+| `POST /api/token/` | 创建令牌 |
+
+平台开启登录验证码或账号启用两步验证时，应用给出可读提示并回退粘贴 Key——永不尝试绕过验证。
+
+**更新检查。** 应用查 GitHub Releases 比较版本，提示并打开下载页，不做静默自更新。
+
+## 贡献规范
+
+- 先读 [AGENTS.md](AGENTS.md)——项目硬规则在那里（配置写入契约、Key 安全、许可红线）。
+- 改动前先同步远端，推送前复查远端 HEAD；禁止强推，禁止基于过期基线推送。
+- 一个阶段一批次推送，不逐文件推。commit message 与对外文案（README/Release/产物说明）用英文；内部文档（develop.md/visions.md/AGENTS.md）中文。
+- 讨论确认的决策同批次写进 `AGENTS.md` 与 `visions.md` 台账；被推翻的旧说法删除，不留矛盾。
+- 参考项目（TF49/AI-Helper、farion1231/cc-switch）为 MIT 许可证：可参考其配置格式与行为，禁止复制其代码——本项目是 PolyForm Noncommercial，许可不可混用。
+- README 是对外产品页（英文），技术细节放本文件（中文）。行为变更时两处同步。
