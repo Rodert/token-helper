@@ -29,10 +29,8 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	// 已配置过且开启后台保持时，启动即恢复 Bridge。
-	if s, err := a.engine.LoadSettings(); err == nil && s.KeepBridgeOnClose && s.APIKey != "" && s.BaseURL != "" {
-		_, _ = a.StartBridge(s.BaseURL, s.APIKey, s.Model)
-	}
+	// Bridge 已降级为实验功能（Grok Build 桌面版经服务器转发够不着
+	// localhost），启动时不再自动拉起；直连公网节点是默认路径。
 	if a.pendingDeeplink != "" {
 		runtime.EventsEmit(ctx, "deeplink", a.pendingDeeplink)
 		a.pendingDeeplink = ""
@@ -84,15 +82,9 @@ func (a *App) TestConnection(tool, baseURL, apiKey, model string) core.TestResul
 
 // ApplyTool 一键配置某工具，并保存本地设置（Key 只存本机 0600 文件）。
 func (a *App) ApplyTool(tool, baseURL, apiKey, model string) (*core.ApplyResult, error) {
+	// Grok Build（原 Cursor）走直连：只保存直连摘要，不再自动启动
+	// 本地 Bridge（桌面版经服务器转发，localhost 大概率连不上）。
 	applyReq := core.ApplyRequest{Tool: core.ToolID(tool), BaseURL: baseURL, APIKey: apiKey, Model: model}
-	if core.ToolID(tool) == core.ToolCursor {
-		st, err := a.StartBridge(baseURL, apiKey, model)
-		if err != nil {
-			return nil, err
-		}
-		applyReq.BridgeToken = st.Token
-		applyReq.BridgePort = st.Port
-	}
 	res, err := a.engine.Apply(applyReq)
 	if err != nil {
 		return nil, err
@@ -130,9 +122,9 @@ func (a *App) SaveSettings(baseURL, apiKey, model string) error {
 	return a.engine.SaveSettings(s)
 }
 
-// ---- 第二期：Cursor Bridge / 账号 / deeplink / 更新 ----
+// ---- 第二期：实验 Bridge（Grok Build 原 Cursor） / 账号 / deeplink / 更新 ----
 
-// StartBridge 启动 Cursor 本地 Bridge（上游为当前节点+Key）。
+// StartBridge 启动实验本地 Bridge（上游为当前节点+Key）。
 func (a *App) StartBridge(baseURL, apiKey, model string) (*core.BridgeStatus, error) {
 	s, _ := a.engine.LoadSettings()
 	token := s.BridgeToken

@@ -13,11 +13,13 @@
 
 | 日期 | 决策 | 说明 |
 |---|---|---|
+| 2026-12-27 | 本条提交 | 界面改版（左侧导航+状态条+卡片网格、深浅色、窗口可最大化/全屏、宽屏自适应）；Cursor 更名 Grok Build 并改直连公网节点为主推（桌面版经服务器转发够不着 localhost，Bridge 降级实验不自动启动），README/调试指南/develop 同步更正 |
 | 2026-12-26 | 许可证 PolyForm Noncommercial 1.0.0 | README 双语 License 段 + LICENSE 全文；商用需单独书面授权 |
 | 2026-12-26 | 默认自有 API + 预留第三方 | 预置 `ai.chongplus.plus`（推荐）、`api.chongplus.plus`（备用）；可填任意第三方 Base URL + Key，界面提示 Key 发往域名 |
 | 2026-12-26 | 节点远程下发启用 | 默认从本仓库 `nodes.json` 拉取（raw.githubusercontent），改仓库文件即更新节点；可覆盖/关闭，失败回退内置 |
 | 2026-12-26 | Key 三种获取方式 | 粘贴 Key + 账号登录自动拿 Key/余额 + 网页一键唤起短码（服务端待对接） |
-| 2026-12-26 | Cursor 本地 Bridge | OpenAI 兼容代理 + 实例令牌，走 Cursor BYOK；不修补客户端文件，原生私有协议深度接入未实现 |
+| 2026-12-27 | Grok Build 直连公网节点（推翻 Bridge 主推） | Cursor 已改名 Grok Build（2026-11-30）；桌面版 BYOK 经服务器转发够不着 localhost，用户实测 Bridge 连不上。改直连：节点 /v1 + 真实 Key + 模型名一键复制引导，Bridge 降级实验、不自动启动；不修补客户端文件 |
+| 2026-12-27 | 界面改版 | 左侧导航 + 顶部状态条 + 工具卡片网格，深浅色可切换；窗口 1180x780 可缩放/最大化/全屏，宽屏多列自适应（参考 cc-switch/AI-Helper 布局语言，不复制代码） |
 | 2026-12-26 | Wails v2（Go）+ React/TS | 与 wxbot 同栈；Windows + macOS；简体中文界面 |
 | 2026-12-26 | TOML/.env 定向文本编辑 | 保留注释与顺序，不引入丢注释的序列化库 |
 | 2026-12-26 | 钥匙串存 Key | go-keyring 优先，失败回退 0600 文件并界面提示；settings.json 无明文 |
@@ -45,14 +47,14 @@
 ## 第一期（MVP，本次交付）
 
 - 工具探测 + 一键配置（合并写入、写前备份 `~/.token-helper/backups`、原子写、一键恢复）：
-  Claude Code、Codex / ChatGPT 桌面端、WorkBuddy（兼容 `~/.workbuddy-ai`）、Gemini CLI、OpenCode；Cursor 仅探测 + 引导。
+  Claude Code、Codex / ChatGPT 桌面端、WorkBuddy（兼容 `~/.workbuddy-ai`）、Gemini CLI、OpenCode；Grok Build（原 Cursor）探测 + 直连引导。
 - 节点选择（2 预置 + 自定义）、测速（不带 Key）、模型列表拉取、按协议最小流式连通性测试（Anthropic Messages / OpenAI Responses / Chat Completions）。
 - 前端：工具卡片矩阵、配置面板、操作日志。
 - CI workflow 见 `docs/ci-workflow.md`，已手动添加进仓库（89aff31）。
 
 ## 第二期（2026-12-26 已实现，待真机验证）
 
-- Cursor 本地 Bridge：127.0.0.1 OpenAI 兼容代理（chat/models/responses/embeddings，流式/工具/图片透传），实例令牌 + Host/Origin 校验，端口自动避让，关窗口后台保持开关。未实现：Cursor 原生 Connect-RPC 私有协议深度接入/客户端修补（风险高，见调试指南）。
+- Grok Build（原 Cursor）直连公网节点为主推（桌面版经服务器转发够不着 localhost）；本地 Bridge 降级实验保留：127.0.0.1 OpenAI 兼容代理 + 实例令牌校验，手动启动、不自动拉起。未实现：原生私有协议深度接入/客户端修补（风险高，见调试指南）。
 - 网页一键唤起：deeplink 解析（拒绝明文 Key 参数）+ 一次性短码换 Key 客户端逻辑；**服务端接口待平台实现**（规格 `docs/服务端对接.md`），协议注册需安装包阶段补（指南有手动方法）。
 - 账号登录自动拿 Key、余额查看（New API 风格接口；验证码/2FA 回退粘贴 Key）。
 - 系统钥匙串存 Key/会话/令牌，失败回退 0600 文件。

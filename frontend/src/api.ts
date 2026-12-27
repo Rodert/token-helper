@@ -29,12 +29,12 @@ async function call<T>(method: string, fallback: () => T, ...args: unknown[]): P
 const demoTools: ToolStatus[] = [
   ["claude-code", "Claude Code"], ["codex", "Codex / ChatGPT 桌面端"],
   ["workbuddy", "WorkBuddy"], ["gemini-cli", "Gemini CLI"],
-  ["opencode", "OpenCode"], ["cursor", "Cursor"],
+  ["opencode", "OpenCode"], ["cursor", "Grok Build（原 Cursor）"],
 ].map(([id, name]) => ({
   id, name, installed: false, configPath: "", configured: false,
   currentBase: "", currentModel: "", hasKey: false,
   canApply: true, hasBackup: false,
-  note: id === "cursor" ? "通过本地 Bridge 接入，配置后按界面提示在 Cursor 设置里填 Bridge 地址与令牌。" : "",
+  note: id === "cursor" ? "直连公网节点：在 Grok Build（原 Cursor）设置里填节点 /v1 地址 + 真实 Key + 模型名（界面 Grok Build（原 Cursor）区一键复制）。" : "",
 }));
 
 export const api = {

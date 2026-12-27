@@ -26,7 +26,7 @@ var toolDefs = []toolDef{
 	{ToolWorkBuddy, "WorkBuddy", true, ""},
 	{ToolGemini, "Gemini CLI", true, ""},
 	{ToolOpenCode, "OpenCode", true, ""},
-	{ToolCursor, "Cursor", true, "通过本地 Bridge 接入：在 Cursor 设置里开启 Override OpenAI Base URL，填 Bridge 地址，API Key 填 Bridge 实例令牌（配置后界面显示）。Bridge 需保持运行。"},
+	{ToolCursor, "Grok Build（原 Cursor）", true, "直连公网节点：在 Grok Build（原 Cursor）设置里填节点 /v1 地址 + 真实 Key + 模型名（界面 Grok Build（原 Cursor）区一键复制）。桌面版请求经其服务器转发，本地 Bridge 大概率连不上，仅作实验保留。"},
 }
 
 // ConfigPath 返回某工具配置文件路径。
@@ -108,10 +108,21 @@ func (e *Engine) detectInstalled(tool ToolID) bool {
 	case ToolOpenCode:
 		return look("opencode") || exists(filepath.Join(home, ".config", "opencode"))
 	case ToolCursor:
-		return look("cursor") || exists(filepath.Join(home, ".cursor")) ||
-			(runtime.GOOS == "darwin" && exists("/Applications/Cursor.app")) ||
-			(runtime.GOOS == "windows" && os.Getenv("LOCALAPPDATA") != "" &&
-				exists(filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Cursor", "Cursor.exe")))
+		// Grok Build（原 Cursor）：新旧应用名与目录都兼容探测。
+		if look("grok-build", "grokbuild", "cursor") ||
+			exists(filepath.Join(home, ".grok-build")) || exists(filepath.Join(home, ".grokbuild")) ||
+			exists(filepath.Join(home, ".cursor")) {
+			return true
+		}
+		if runtime.GOOS == "darwin" {
+			return exists("/Applications/Grok Build.app") || exists("/Applications/Cursor.app")
+		}
+		if runtime.GOOS == "windows" && os.Getenv("LOCALAPPDATA") != "" {
+			programs := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs")
+			return exists(filepath.Join(programs, "Grok Build", "Grok Build.exe")) ||
+				exists(filepath.Join(programs, "Cursor", "Cursor.exe"))
+		}
+		return false
 	}
 	return false
 }
@@ -182,7 +193,8 @@ func (e *Engine) fillSummary(st *ToolStatus) {
 		st.CurrentModel, _ = m["model"].(string)
 		tok, _ := m["bridgeToken"].(string)
 		st.HasKey = tok != ""
-		st.Configured = st.HasKey && st.CurrentBase != ""
+		// 直连模式以已保存节点+模型为准（真实 Key 不写入摘要文件）。
+		st.Configured = st.CurrentBase != "" && st.CurrentModel != ""
 	}
 }
 
@@ -394,25 +406,28 @@ func (e *Engine) applyOpenCode(path string, req ApplyRequest) error {
 	return writeFileAtomic(path, data, 0o600)
 }
 
-// applyCursor 写入 Bridge 配置摘要到 ~/.token-helper/cursor_config.json。
-// 不修补 Cursor 客户端文件：用户在 Cursor 设置中把 Override OpenAI
-// Base URL 指向 Bridge、API Key 填实例令牌即可（见调试指南）。
+// applyCursor 保存 Grok Build（原 Cursor）直连信息摘要到
+// ~/.token-helper/cursor_config.json（文件名保留兼容旧版）。
+// 主推直连公网节点：Grok Build 桌面版 BYOK 请求经其服务器转发，
+// 访问不到本机 localhost，本地 Bridge 方案大概率连不上，仅实验保留。
+// 不修补 Grok Build 客户端文件，用户在设置里填三件套；摘要不含真实 Key。
 func (e *Engine) applyCursor(path string, req ApplyRequest) error {
-	token := req.BridgeToken
-	if token == "" {
-		token = GenerateBridgeToken()
-	}
-	port := req.BridgePort
-	if port <= 0 {
-		port = DefaultBridgePort
-	}
 	m := map[string]any{
-		"bridgeBaseUrl": fmt.Sprintf("http://127.0.0.1:%d/v1", port),
-		"bridgePort":    port,
-		"bridgeToken":   token,
-		"upstream":      req.BaseURL,
-		"model":         req.Model,
-		"note":          "在 Cursor 设置 Models 中开启 Override OpenAI Base URL 填 bridgeBaseUrl，OpenAI API Key 填 bridgeToken，并添加模型 model。Bridge 需保持运行。",
+		"mode":     "direct",
+		"baseUrl":  strings.TrimRight(req.BaseURL, "/") + "/v1",
+		"upstream": req.BaseURL,
+		"model":    req.Model,
+		"note":     "Grok Build 设置 → Models → API Keys：填 OpenAI API Key 并打开 Use OpenAI API Key；开启 Override OpenAI Base URL 填 baseUrl；Add Custom Model 填 model，关 Auto 手选模型。Plus 套餐不支持自带 Key。",
+	}
+	if req.BridgeToken != "" {
+		// 实验 Bridge 兼容字段（非默认路径）。
+		port := req.BridgePort
+		if port <= 0 {
+			port = DefaultBridgePort
+		}
+		m["bridgeBaseUrl"] = fmt.Sprintf("http://127.0.0.1:%d/v1", port)
+		m["bridgePort"] = port
+		m["bridgeToken"] = req.BridgeToken
 	}
 	data, err := marshalJSON(m)
 	if err != nil {

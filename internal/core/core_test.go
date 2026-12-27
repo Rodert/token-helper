@@ -250,7 +250,7 @@ func TestDetectSummaryNoKeyLeak(t *testing.T) {
 			t.Fatalf("Claude 摘要错误: %+v", st)
 		}
 		if st.ID == ToolCursor && !st.CanApply {
-			t.Fatal("Cursor 应可通过 Bridge 一键配置")
+			t.Fatal("Grok Build 应可一键保存直连信息")
 		}
 	}
 }

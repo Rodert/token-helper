@@ -9,20 +9,20 @@ token-helper 是用 [Wails v2](https://wails.io) 构建的桌面应用（Go 后�
 ```
 ┌─────────────────────────────────────────────┐
 │ frontend/  React + TypeScript 界面          │
-│   节点选择、Key/模型面板、工具卡片、操作日志 │
+│   左侧导航、状态条、节点/Key 面板、工具卡片网格、日志 │
 ├─────────────────────────────────────────────┤
 │ app.go     Wails 绑定层（薄）               │
 ├─────────────────────────────────────────────┤
 │ internal/core/  全部业务逻辑               │
 │   工具探测与配置写入、备份/恢复、节点列表、  │
 │   模型拉取、连通性测试、账号登录、          │
-│   Cursor Bridge、deeplink、密钥存储、更新检查│
+│   实验 Bridge、deeplink、密钥存储、更新检查│
 └─────────────────────────────────────────────┘
 ```
 
 - `main.go` —— Wails 入口、单实例处理、deeplink 参数转发。
 - `app.go` —— 把 core 函数暴露给前端，自身不含业务逻辑。
-- `internal/core/` —— 全部可测逻辑：配置合并/写入、备份/恢复、HTTP 客户端、Cursor 本地 Bridge、密钥存储。
+- `internal/core/` —— 全部可测逻辑：配置合并/写入、备份/恢复、HTTP 客户端、实验本地 Bridge、密钥存储。
 
 ## 仓库结构
 
@@ -53,7 +53,7 @@ token-helper 是用 [Wails v2](https://wails.io) 构建的桌面应用（Go 后�
 | WorkBuddy | `~/.workbuddy/models.json`（兼容旧路径 `~/.workbuddy-ai`） | 托管条目（`token-helper:<model>`）置顶，保留手动添加的模型；数组与对象两种文件形态都处理。 |
 | Gemini CLI | `~/.gemini/.env` | `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL`。定向行编辑，保留其他行。 |
 | OpenCode | `~/.config/opencode/opencode.json` | `provider.token-helper`（`@ai-sdk/openai-compatible`） |
-| Cursor | `~/.token-helper/cursor_config.json` + 本地 Bridge | Cursor 没有直接的自定义端点配置，应用在本机 `127.0.0.1` 跑一个 OpenAI 兼容 Bridge（chat/models/responses/embeddings，流式 SSE、工具调用、图片透传），用户把 Cursor 官方 BYOK 设置指向它：Override OpenAI Base URL = `http://127.0.0.1:<port>/v1`，API Key = Bridge 实例令牌。端口自动避让（默认 18969）；Bridge 校验实例令牌与 Host/Origin，上游设置热更新，关窗口可后台保持。**永不修补 Cursor 客户端文件**——其私有协议深度接入已评估并否决（随版本易失效、风险高）。 |
+| Grok Build（原 Cursor） | `~/.token-helper/cursor_config.json`（直连摘要，不含真实 Key） | 桌面版 BYOK 请求经其服务器转发、够不着 localhost，主推直连公网节点：Settings → Models → API Keys 填真实 Key 并开 Use OpenAI API Key，Override OpenAI Base URL 填节点 `/v1`，Add Custom Model 后关 Auto 手选；Plus 不支持自带 Key，`claude-` 模型走 Anthropic 槽。本地 Bridge（127.0.0.1 OpenAI 兼容代理 + 实例令牌）降级实验保留、不自动启动。**永不修补客户端文件**。 |
 
 ## Key 处理与安全规则
 

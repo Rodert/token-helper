@@ -23,11 +23,14 @@ func main() {
 		}
 	}
 	err := wails.Run(&options.App{
-		Title:     "token-helper",
-		Width:     1080,
-		Height:    760,
-		MinWidth:  860,
-		MinHeight: 600,
+		Title:            "token-helper",
+		Width:            1180,
+		Height:           780,
+		MinWidth:         900,
+		MinHeight:        620,
+		DisableResize:    false,
+		Fullscreen:       false,
+		WindowStartState: options.Normal,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

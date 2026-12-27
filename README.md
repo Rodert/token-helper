@@ -6,13 +6,13 @@
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#download)
 
-You got an API key. Now Claude Code wants one config file, Codex wants another, Cursor wants a base URL override, and every tutorial assumes you already know where these files live. One wrong field and nothing works — and nothing tells you why.
+You got an API key. Now Claude Code wants one config file, Codex wants another, Grok Build (formerly Cursor) wants a base URL override, and every tutorial assumes you already know where these files live. One wrong field and nothing works — and nothing tells you why.
 
 token-helper is a small desktop app that does this step for you. Pick a server, paste your key, choose a model, click once. The tool is configured, your original settings are backed up, and you can undo everything with one click.
 
 ## Features
 
-- **One-click setup** for Claude Code, Codex / ChatGPT desktop, Cursor, WorkBuddy, Gemini CLI and OpenCode — the app detects what's installed on your machine.
+- **One-click setup** for Claude Code, Codex / ChatGPT desktop, Grok Build (formerly Cursor), WorkBuddy, Gemini CLI and OpenCode — the app detects what's installed on your machine.
 - **Two ways to bring your key**: paste an API key, or sign in with your platform account to see your balance and pick (or create) a token automatically.
 - **Preset servers with speed test**: built-in API endpoints are measured so you can pick the fastest one. Prefer your own provider? Enter any custom base URL — bring your own endpoint.
 - **Model picker**: the app fetches the model list from your endpoint, so you select a real model name instead of typing one from memory.
@@ -27,7 +27,7 @@ token-helper is a small desktop app that does this step for you. Pick a server, 
 |---|---|
 | Claude Code | Points it at your endpoint with your key and chosen model |
 | Codex / ChatGPT desktop | Adds token-helper as the model provider |
-| Cursor | Runs a local bridge so Cursor's bring-your-own-key mode can use your endpoint |
+| Grok Build (formerly Cursor) | Shows the exact public endpoint, key and model to paste into its bring-your-own-key settings, with one-click copy |
 | WorkBuddy | Adds your models to the top of its model list, keeping models you added yourself |
 | Gemini CLI | Sets your key and endpoint |
 | OpenCode | Adds token-helper as a provider |
@@ -86,8 +86,8 @@ No. token-helper backs up your original configuration before the first change, m
 **Where does my API key go?**
 To the endpoint you picked, and nowhere else. It's stored in your system keychain on your own machine.
 
-**How does Cursor work? Cursor doesn't accept a custom endpoint directly.**
-token-helper runs a small local bridge on your machine and Cursor connects to it through its official bring-your-own-key setting. The app shows you the exact address and token to paste into Cursor. The bridge must be running while you use Cursor; the app can keep it running in the background when you close the window.
+**How does Grok Build (formerly Cursor) work?**
+Its desktop bring-your-own-key requests are relayed through Grok Build's servers, which cannot reach a `localhost` address on your machine — so a local proxy does not work there. token-helper instead gives you the three values to paste in (public HTTPS base URL ending in `/v1`, your real API key, and the model ID) with one-click copy: Settings → Models → API Keys, enable **Use OpenAI API Key** and **Override OpenAI Base URL**, add the custom model, turn Auto off and pick it manually. Note the Plus plan does not support bring-your-own-key (Premium or above / legacy Pro required), and `claude-` models use the Anthropic slot, not the OpenAI override.
 
 **Which APIs can I use?**
 The preset servers are ready to go. You can also enter any compatible third-party endpoint (base URL + key) — the app warns you which domain will receive your key.
@@ -99,7 +99,7 @@ The app won't try to bypass verification. Just paste an API key instead — ever
 
 token-helper is early software, actively developed and already usable for day-to-day setup. Honest status:
 
-- ✅ One-click setup, backup/restore, account sign-in, Cursor bridge, three-platform installers
+- ✅ One-click setup, backup/restore, account sign-in, Cursor / Grok Build direct-connect guide, three-platform installers
 - 🔜 One-click launch from the web console (client ready, server side in progress)
 - 🔜 Code signing for Windows and macOS, so first launch stops showing warnings
 - ✅ Installer packages: Windows NSIS installer, macOS DMG, Linux AppImage

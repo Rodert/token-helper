@@ -144,7 +144,7 @@ func TestApplyCursorAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := readFile(t, res.ConfigPath)
-	for _, want := range []string{"http://127.0.0.1:18970/v1", "th-abc", "gpt-test", "ai.chongplus.plus"} {
+	for _, want := range []string{`"mode": "direct"`, "https://ai.chongplus.plus/v1", "gpt-test", "ai.chongplus.plus"} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("cursor_config 缺 %q: %s", want, content)
 		}
@@ -154,7 +154,7 @@ func TestApplyCursorAndRestore(t *testing.T) {
 	}
 	for _, st := range e.Detect() {
 		if st.ID == ToolCursor && (!st.Configured || !st.CanApply) {
-			t.Fatalf("Cursor 状态异常: %+v", st)
+			t.Fatalf("Grok Build 状态异常: %+v", st)
 		}
 	}
 	if _, err := e.Restore(ToolCursor); err != nil {
