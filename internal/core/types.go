@@ -33,10 +33,14 @@ var BuiltinNodes = []Node{
 	{Name: "备用节点", BaseURL: "https://api.chongplus.plus"},
 }
 
-// RemoteNodesURL 是远程节点列表地址。为空表示未启用远程下发，
-// 使用内置列表；可通过设置或环境变量 TOKEN_HELPER_NODES_URL 配置。
-// 拉取失败时一律回退内置列表，不影响使用。
-var RemoteNodesURL = ""
+// RemoteNodesURL 是远程节点列表地址：默认从本仓库 main 分支的 nodes.json
+// 拉取，维护者改仓库文件即可更新节点；可通过设置或环境变量
+// TOKEN_HELPER_NODES_URL 覆盖，设为 "off" 关闭远程下发。
+// 拉取失败/校验不通过时一律回退内置列表，不影响使用。
+var RemoteNodesURL = "https://raw.githubusercontent.com/Rodert/token-helper/main/nodes.json"
+
+// Version 是当前应用版本（更新检查与之比较）。
+const Version = "0.2.0"
 
 // ToolStatus 描述一个工具的探测结果与当前配置摘要（不含明文 Key）。
 type ToolStatus struct {
@@ -59,6 +63,9 @@ type ApplyRequest struct {
 	BaseURL string `json:"baseUrl"`
 	APIKey  string `json:"apiKey"`
 	Model   string `json:"model"`
+	// Cursor Bridge 专用（可选）：实例令牌与实际端口。
+	BridgeToken string `json:"bridgeToken,omitempty"`
+	BridgePort  int    `json:"bridgePort,omitempty"`
 }
 
 // ApplyResult 是一次配置/恢复的结果。
@@ -73,6 +80,15 @@ type ApplyResult struct {
 type Engine struct {
 	HomeDir string // 用户主目录
 	AppDir  string // ~/.token-helper
+
+	// Keyring 可注入的钥匙串实现（测试用 mock）；nil 用系统钥匙串。
+	Keyring KVStore
+	// DisableKeyring 为 true 时直接用 0600 文件存密钥（测试/无钥匙串环境）。
+	DisableKeyring bool
+
+	secretBox *secretBox
+	bridge    *Bridge
+	account   *AccountClient
 }
 
 // NewEngine 按真实用户主目录构造 Engine。

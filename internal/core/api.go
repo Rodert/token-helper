@@ -44,7 +44,7 @@ func (e *Engine) Nodes(ctx context.Context) []Node {
 	if s, err := e.LoadSettings(); err == nil && s.NodesURL != "" {
 		remote = s.NodesURL
 	}
-	if remote == "" {
+	if remote == "" || remote == "off" {
 		return BuiltinNodes
 	}
 	nodes, err := fetchRemoteNodes(ctx, remote)
@@ -73,14 +73,7 @@ func fetchRemoteNodes(ctx context.Context, rawURL string) ([]Node, error) {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&nodes); err != nil {
 		return nil, err
 	}
-	out := nodes[:0]
-	for _, n := range nodes {
-		if NormalizeBase(n.BaseURL) != "" {
-			n.BaseURL = NormalizeBase(n.BaseURL)
-			out = append(out, n)
-		}
-	}
-	return out, nil
+	return ValidateNodes(nodes), nil
 }
 
 // PingNode 对节点根地址发 GET 计时，不携带 Key；任何 HTTP 状态都算可达。
@@ -276,4 +269,31 @@ func friendlyNetError(err error) string {
 		return "TLS 证书校验失败，请确认地址可信"
 	}
 	return s
+}
+
+// ValidateNodes 校验远程节点列表：只保留 https（或本机 http）地址、
+// 名称非空、去重、最多 10 个；不合法条目丢弃。
+func ValidateNodes(nodes []Node) []Node {
+	seen := map[string]bool{}
+	out := []Node{}
+	for _, n := range nodes {
+		base := NormalizeBase(n.BaseURL)
+		name := strings.TrimSpace(n.Name)
+		if base == "" || name == "" || seen[base] {
+			continue
+		}
+		u, err := url.Parse(base)
+		if err != nil || u.Host == "" {
+			continue
+		}
+		if u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost")) {
+			continue
+		}
+		seen[base] = true
+		out = append(out, Node{Name: name, BaseURL: base})
+		if len(out) >= 10 {
+			break
+		}
+	}
+	return out
 }

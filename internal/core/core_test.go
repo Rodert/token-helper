@@ -15,7 +15,7 @@ import (
 func testEngine(t *testing.T) *Engine {
 	t.Helper()
 	home := t.TempDir()
-	return &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper")}
+	return &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper"), DisableKeyring: true}
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -225,7 +225,7 @@ func TestApplyValidationAndCursor(t *testing.T) {
 		{Tool: ToolClaude, BaseURL: "ftp://x", APIKey: "k", Model: "m"},
 		{Tool: ToolClaude, BaseURL: "https://x", APIKey: "", Model: "m"},
 		{Tool: ToolClaude, BaseURL: "https://x", APIKey: "k", Model: ""},
-		{Tool: ToolCursor, BaseURL: "https://x", APIKey: "k", Model: "m"},
+		{Tool: "unknown", BaseURL: "https://x", APIKey: "k", Model: "m"},
 	} {
 		if _, err := e.Apply(bad); err == nil {
 			t.Fatalf("应拒绝: %+v", bad)
@@ -248,8 +248,8 @@ func TestDetectSummaryNoKeyLeak(t *testing.T) {
 		if st.ID == ToolClaude && (!st.Configured || !st.HasKey || st.CurrentModel != "gpt-test") {
 			t.Fatalf("Claude 摘要错误: %+v", st)
 		}
-		if st.ID == ToolCursor && st.CanApply {
-			t.Fatal("Cursor 第一版不应可一键配置")
+		if st.ID == ToolCursor && !st.CanApply {
+			t.Fatal("Cursor 应可通过 Bridge 一键配置")
 		}
 	}
 }
@@ -265,6 +265,9 @@ func TestSettingsPerm0600(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("settings 权限应为 0600，实际 %o", info.Mode().Perm())
+	}
+	if strings.Contains(readFile(t, e.settingsPath()), "sk-secret") {
+		t.Fatal("settings.json 不应含明文 Key")
 	}
 	s, err := e.LoadSettings()
 	if err != nil || s.APIKey != "sk-secret" {

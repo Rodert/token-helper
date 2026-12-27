@@ -25,7 +25,7 @@ var toolDefs = []toolDef{
 	{ToolWorkBuddy, "WorkBuddy", true, ""},
 	{ToolGemini, "Gemini CLI", true, ""},
 	{ToolOpenCode, "OpenCode", true, ""},
-	{ToolCursor, "Cursor", false, "Cursor 不能只改 Base URL 接入第三方模型，需要本地 Bridge 转换协议。第一版仅探测与引导，Bridge 在第二期提供；当前可先用 Claude Code / Codex 等工具接入。"},
+	{ToolCursor, "Cursor", true, "通过本地 Bridge 接入：在 Cursor 设置里开启 Override OpenAI Base URL，填 Bridge 地址，API Key 填 Bridge 实例令牌（配置后界面显示）。Bridge 需保持运行。"},
 }
 
 // ConfigPath 返回某工具配置文件路径。
@@ -42,7 +42,7 @@ func (e *Engine) ConfigPath(tool ToolID) string {
 	case ToolOpenCode:
 		return filepath.Join(e.HomeDir, ".config", "opencode", "opencode.json")
 	case ToolCursor:
-		return filepath.Join(e.HomeDir, ".cursor", "argv.json")
+		return filepath.Join(e.AppDir, "cursor_config.json")
 	}
 	return ""
 }
@@ -172,6 +172,16 @@ func (e *Engine) fillSummary(st *ToolStatus) {
 		st.HasKey = k != ""
 		st.CurrentModel, _ = m["model"].(string)
 		st.Configured = st.HasKey
+	case ToolCursor:
+		m, err := readJSONMap(st.ConfigPath)
+		if err != nil {
+			return
+		}
+		st.CurrentBase, _ = m["upstream"].(string)
+		st.CurrentModel, _ = m["model"].(string)
+		tok, _ := m["bridgeToken"].(string)
+		st.HasKey = tok != ""
+		st.Configured = st.HasKey && st.CurrentBase != ""
 	}
 }
 
@@ -193,9 +203,6 @@ func (e *Engine) Apply(req ApplyRequest) (*ApplyResult, error) {
 	if path == "" {
 		return nil, fmt.Errorf("未知工具: %s", req.Tool)
 	}
-	if req.Tool == ToolCursor {
-		return nil, fmt.Errorf("Cursor 第一版仅提供探测与引导，本地 Bridge 在第二期提供")
-	}
 	backup, err := e.ensureBackup(req.Tool, path)
 	if err != nil {
 		return nil, fmt.Errorf("备份原配置失败，已取消写入: %w", err)
@@ -211,6 +218,8 @@ func (e *Engine) Apply(req ApplyRequest) (*ApplyResult, error) {
 		err = e.applyGemini(path, req)
 	case ToolOpenCode:
 		err = e.applyOpenCode(path, req)
+	case ToolCursor:
+		err = e.applyCursor(path, req)
 	}
 	if err != nil {
 		return nil, err
@@ -377,6 +386,33 @@ func (e *Engine) applyOpenCode(path string, req ApplyRequest) error {
 	}
 	m["provider"] = prov
 	m["model"] = "token-helper/" + req.Model
+	data, err := marshalJSON(m)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data, 0o600)
+}
+
+// applyCursor 写入 Bridge 配置摘要到 ~/.token-helper/cursor_config.json。
+// 不修补 Cursor 客户端文件：用户在 Cursor 设置中把 Override OpenAI
+// Base URL 指向 Bridge、API Key 填实例令牌即可（见调试指南）。
+func (e *Engine) applyCursor(path string, req ApplyRequest) error {
+	token := req.BridgeToken
+	if token == "" {
+		token = GenerateBridgeToken()
+	}
+	port := req.BridgePort
+	if port <= 0 {
+		port = DefaultBridgePort
+	}
+	m := map[string]any{
+		"bridgeBaseUrl": fmt.Sprintf("http://127.0.0.1:%d/v1", port),
+		"bridgePort":    port,
+		"bridgeToken":   token,
+		"upstream":      req.BaseURL,
+		"model":         req.Model,
+		"note":          "在 Cursor 设置 Models 中开启 Override OpenAI Base URL 填 bridgeBaseUrl，OpenAI API Key 填 bridgeToken，并添加模型 model。Bridge 需保持运行。",
+	}
 	data, err := marshalJSON(m)
 	if err != nil {
 		return err

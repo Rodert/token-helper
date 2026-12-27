@@ -1,1 +1,17 @@
-{"$schema":"https://wails.io/schemas/config.v2.json","author":{"name":"JavaPub"},"frontend:build":"npm run build","frontend:dev:serverUrl":"auto","frontend:dev:watcher":"npm run dev","frontend:install":"npm install","info":{"comments":"一键配置 Claude Code、Codex、WorkBuddy 等 AI 工具的本地助手","productName":"token-helper","productVersion":"0.1.0"},"name":"token-helper","outputfilename":"token-helper"}
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "author": {
+    "name": "JavaPub"
+  },
+  "frontend:build": "npm run build",
+  "frontend:dev:serverUrl": "auto",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:install": "npm install",
+  "info": {
+    "comments": "一键配置 Claude Code、Codex、WorkBuddy 等 AI 工具的本地助手",
+    "productName": "token-helper",
+    "productVersion": "0.2.0"
+  },
+  "name": "token-helper",
+  "outputfilename": "token-helper"
+}

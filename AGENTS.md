@@ -1,13 +1,13 @@
 # token-helper 项目规则
 
-本地桌面助手：让 API 用户一键把 API 地址 / Key / 模型配置进 Claude Code、Codex / ChatGPT 桌面端、WorkBuddy、Gemini CLI、OpenCode 等工具，不用手改配置文件。Cursor 本地 Bridge 为第二期。
+本地桌面助手：让 API 用户一键把 API 地址 / Key / 模型配置进 Claude Code、Codex / ChatGPT 桌面端、WorkBuddy、Gemini CLI、OpenCode、Cursor 等工具，不用手改配置文件。
 
 ## 仓库纪律
 
 - 每次改动前先同步远端基线（`git pull --rebase` 或核对远端 HEAD），推送前再复查远端 HEAD，禁止基于过期基线推送、禁止强推。
 - 一个阶段一批次推送，不逐文件推；commit message 用简体中文。
 - 讨论确认的核心点当轮写进本文件与 `visions.md` 台账并随批次推送，没写进等于没定版；改版同步删旧说法，不留矛盾。
-- CI workflow 文件（`.github/workflows/*`）当前推送通道无 workflows 权限：内容维护在 `docs/ci-workflow.md`，由维护者手动添加到仓库，不要混进推送批次。
+- CI workflow 文件（`.github/workflows/*`）当前推送通道无 workflows 权限：已由维护者手动添加 `.github/workflows/build.yml`（89aff31），内容与 `docs/ci-workflow.md` 逐字一致；后续改 CI 两处同步，workflow 文件仍由维护者手动提交，不要混进推送批次，批次也不得删除/覆盖它。
 
 ## 许可红线
 
@@ -16,11 +16,13 @@
 
 ## 已定决策（2026-12-26）
 
-- 技术栈：Wails v2（Go）+ React/TypeScript；目标平台 Windows + macOS；界面简体中文。
-- 默认接自有 API，预置节点 `https://ai.chongplus.plus`（推荐）、`https://api.chongplus.plus`（备用）；节点列表支持远程下发（地址可配置，拉取失败回退内置列表），未配置远程地址时只用内置列表。
+- 技术栈：Wails v2（Go）+ React/TypeScript；目标平台 Windows + macOS（universal，Intel+Apple 芯片）+ Linux；界面简体中文。
+- 默认接自有 API，预置节点 `https://ai.chongplus.plus`（推荐）、`https://api.chongplus.plus`（备用）；节点列表默认从本仓库 `nodes.json` 远程下发（可覆盖/关闭，拉取失败回退内置列表）。
 - 预留任意第三方 API：自定义 Base URL + Key，界面必须明确提示 Key 将发往该第三方域名。
-- 第一版粘贴 Key；网页一键唤起（deeplink 一次性短码）、账号登录自动拿 Key、余额查看放第二期。
-- Cursor 第一版仅探测 + 引导，不修补客户端；本地 Bridge 第二期。
+- Key 获取：粘贴 Key、账号登录自动拿 Key+余额（New API 风格接口）、网页一键唤起（deeplink 一次性短码，服务端待对接，规格见 `docs/服务端对接.md`）；明文 Key 永不进 deeplink，收到 key 类参数直接拒绝。
+- Cursor 走本地 Bridge（127.0.0.1 OpenAI 兼容代理 + 实例令牌校验，Cursor BYOK 指向 Bridge）；不修补 Cursor 客户端文件（原生私有协议深度接入风险高，未实现）。
+- CI 自动打包发布（2026-12-27 定版）：每次 push main 先跑单测再打包 Windows amd64 / macOS universal / Linux amd64，产物更新 Release 的 `dev` 滚动预发布；push `v*` tag 发正式版 Release；均附 SHA256SUMS.txt。
+- 签名后置（2026-12-26 拍板）：先未签名小范围发布，不阻塞；已有付费 Apple Developer Program 会员，macOS 签名/公证配 secrets 即启用；Windows 倾向 Certum 3 年期云签名 OV，未购买。CI 签名步骤占位，secrets 未配自动跳过。
 
 ## 配置写入规则
 
@@ -31,10 +33,9 @@
 
 ## Key 安全规则
 
-- Key 只存本机：应用设置 `~/.token-helper/settings.json` 权限 0600；写入各工具配置文件的权限 0600。
+- Key/会话/Bridge 令牌优先存系统钥匙串（go-keyring），不可用回退 `~/.token-helper/secrets.json` 0600 并在界面提示；`settings.json` 不含明文 Key；写入各工具配置文件的权限 0600。
 - 日志、错误信息、探测结果永不回传/打印明文 Key；上游错误回显中的 Key 必须抹除。
 - 节点测速不带 Key；连通性测试是真实最小流式请求（消耗极少量额度），开发与自动化测试一律用本地 mock，禁止用真实 Key 发付费请求。
-- 系统钥匙串（macOS Keychain / Windows DPAPI）集成预留 `SecretStore` 接口，第二期接入。
 
 ## 验证要求
 

@@ -15,12 +15,14 @@
 |---|---|---|
 | 2026-12-26 | 许可证 PolyForm Noncommercial 1.0.0 | README 双语 License 段 + LICENSE 全文；商用需单独书面授权 |
 | 2026-12-26 | 默认自有 API + 预留第三方 | 预置 `ai.chongplus.plus`（推荐）、`api.chongplus.plus`（备用）；可填任意第三方 Base URL + Key，界面提示 Key 发往域名 |
-| 2026-12-26 | 节点远程下发预留 | 远程 URL 可配置（设置/环境变量），拉取失败回退内置列表；暂无线上端点，默认不生效 |
-| 2026-12-26 | 第一版粘贴 Key | 网页一键唤起、账号登录自动拿 Key 放第二期 |
-| 2026-12-26 | Cursor 第二期 Bridge | 第一版仅探测 + 引导，不修补客户端 |
+| 2026-12-26 | 节点远程下发启用 | 默认从本仓库 `nodes.json` 拉取（raw.githubusercontent），改仓库文件即更新节点；可覆盖/关闭，失败回退内置 |
+| 2026-12-26 | Key 三种获取方式 | 粘贴 Key + 账号登录自动拿 Key/余额 + 网页一键唤起短码（服务端待对接） |
+| 2026-12-26 | Cursor 本地 Bridge | OpenAI 兼容代理 + 实例令牌，走 Cursor BYOK；不修补客户端文件，原生私有协议深度接入未实现 |
 | 2026-12-26 | Wails v2（Go）+ React/TS | 与 wxbot 同栈；Windows + macOS；简体中文界面 |
 | 2026-12-26 | TOML/.env 定向文本编辑 | 保留注释与顺序，不引入丢注释的序列化库 |
-| 2026-12-26 | Key 本地 0600 文件 | 预留 SecretStore 接口，钥匙串第二期 |
+| 2026-12-26 | 钥匙串存 Key | go-keyring 优先，失败回退 0600 文件并界面提示；settings.json 无明文 |
+| 2026-12-27 | CI 自动打包三平台进 Release | push main 更新 dev 滚动预发布，v* tag 发正式版；Windows amd64 / macOS universal（Intel+Apple）/ Linux amd64 + SHA256SUMS；workflow 已手动添加（89aff31），与 docs/ci-workflow.md 一致 |
+| 2026-12-26 | 签名后置、先小范围未签名发布 | 已有付费 Apple Developer Program 会员，macOS 签名/公证配 secrets 即启用；Windows 倾向 Certum 3 年期云签名 OV，未购买；CI 签名占位跳过不阻塞 |
 
 ## 第一期（MVP，本次交付）
 
@@ -28,16 +30,23 @@
   Claude Code、Codex / ChatGPT 桌面端、WorkBuddy（兼容 `~/.workbuddy-ai`）、Gemini CLI、OpenCode；Cursor 仅探测 + 引导。
 - 节点选择（2 预置 + 自定义）、测速（不带 Key）、模型列表拉取、按协议最小流式连通性测试（Anthropic Messages / OpenAI Responses / Chat Completions）。
 - 前端：工具卡片矩阵、配置面板、操作日志。
-- CI workflow 内容见 `docs/ci-workflow.md`，需维护者手动添加（推送通道无 workflows 权限）。
+- CI workflow 见 `docs/ci-workflow.md`，已手动添加进仓库（89aff31）。
 
-## 第二期（待排期）
+## 第二期（2026-12-26 已实现，待真机验证）
 
-- Cursor 本地 Bridge（协议转换 + 可还原客户端修补，托盘常驻）。
-- 网页一键唤起：控制台点「一键配置」→ deeplink 一次性短码换 Key（不把 Key 明文放链接）。
-- 账号登录自动拿 Key、余额/用量查看。
-- 系统钥匙串存 Key（Keychain / DPAPI）。
-- 节点远程下发正式端点上线后启用默认远程 URL。
-- 安装包签名/公证与自动更新。
+- Cursor 本地 Bridge：127.0.0.1 OpenAI 兼容代理（chat/models/responses/embeddings，流式/工具/图片透传），实例令牌 + Host/Origin 校验，端口自动避让，关窗口后台保持开关。未实现：Cursor 原生 Connect-RPC 私有协议深度接入/客户端修补（风险高，见调试指南）。
+- 网页一键唤起：deeplink 解析（拒绝明文 Key 参数）+ 一次性短码换 Key 客户端逻辑；**服务端接口待平台实现**（规格 `docs/服务端对接.md`），协议注册需安装包阶段补（指南有手动方法）。
+- 账号登录自动拿 Key、余额查看（New API 风格接口；验证码/2FA 回退粘贴 Key）。
+- 系统钥匙串存 Key/会话/令牌，失败回退 0600 文件。
+- 节点远程下发默认启用（仓库 `nodes.json`）。
+- 更新检查（GitHub Releases 提示 + 打开下载页，不做静默自更新）。
+
+## 待办（不阻塞小范围发布）
+
+- 服务端实现短码换取接口 + 控制台「一键配置」按钮；安装包注册 `token-helper://` 协议。
+- 签名：macOS 配 secrets 启用签名+公证（会员已有）；Windows 购买 Certum 云签名 OV 后填 secrets。
+- Windows/macOS/Linux 真机打包与各客户端实测（`docs/调试指南.md` 清单）。
+- CI 首次运行验证：Actions 手动跑一次，确认 dev 预发布三平台产物齐全（见 `docs/ci-workflow.md` 首次验证）。
 
 ## 验证记录
 
@@ -45,4 +54,5 @@
 |---|---|---|
 | 2026-12-26 | `go test ./...`（配置合并/备份恢复/各工具格式/mock 模型与测试接口/节点回退/权限） | 见推送报告 |
 | 2026-12-26 | `go vet ./...`、前端 tsc + vite build | 见推送报告 |
-| — | Windows/macOS 真机打包与安装 | 未验证（Linux VM 环境），待 CI/真机 |
+| 2026-12-26 | 第二期单测（Bridge/短码/账号/钥匙串/节点/更新/边界，mock） | 见推送报告 |
+| — | Windows/macOS 真机打包、真实客户端、签名公证 | 未验证（Linux VM 环境），待 CI/真机；签名后置不阻塞 |

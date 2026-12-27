@@ -8,7 +8,12 @@ export interface NodeInfo { name: string; baseUrl: string; custom: boolean }
 export interface PingResult { baseUrl: string; reachable: boolean; latencyMs: number; status: number; error?: string }
 export interface TestResult { ok: boolean; status: number; ttftMs: number; protocol: string; message: string }
 export interface ApplyResult { tool: string; configPath: string; backupPath?: string; message: string }
-export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string }
+export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; username?: string; keepBridgeOnClose: boolean; secretBackend?: string; secretWarning?: string }
+export interface BridgeStatus { running: boolean; port: number; baseUrl: string; upstream: string; model: string; token: string; message: string }
+export interface AccountInfo { userId: number; username: string; quota: number; usedQuota: number; quotaPerUnit: number; balanceUsd: number }
+export interface TokenInfo { id: number; name: string; status: number; group: string; unlimitedQuota: boolean; remainQuota: number; keyMasked: string }
+export interface UpdateInfo { current: string; latest: string; hasUpdate: boolean; url: string; message: string }
+export interface ExchangeResult { apiKey: string; baseUrl: string; model?: string }
 
 type AppBindings = Record<string, (...args: unknown[]) => Promise<unknown>>;
 const bindings = (): AppBindings | null =>
@@ -27,8 +32,8 @@ const demoTools: ToolStatus[] = [
 ].map(([id, name]) => ({
   id, name, installed: false, configPath: "", configured: false,
   currentBase: "", currentModel: "", hasKey: false,
-  canApply: id !== "cursor", hasBackup: false,
-  note: id === "cursor" ? "Cursor 需要本地 Bridge 转换协议，第二期提供；第一版仅探测与引导。" : "",
+  canApply: true, hasBackup: false,
+  note: id === "cursor" ? "通过本地 Bridge 接入，配置后按界面提示在 Cursor 设置里填 Bridge 地址与令牌。" : "",
 }));
 
 export const api = {
@@ -47,7 +52,23 @@ export const api = {
     call<ApplyResult>("ApplyTool", () => { throw new Error("浏览器预览模式无法写入配置"); }, tool, baseUrl, apiKey, model),
   restoreTool: (tool: string) =>
     call<ApplyResult>("RestoreTool", () => { throw new Error("浏览器预览模式无法恢复配置"); }, tool),
-  getSettings: () => call<Settings>("GetSettings", () => ({ baseUrl: "", apiKey: "", model: "" })),
+  getSettings: () => call<Settings>("GetSettings", () => ({ baseUrl: "", apiKey: "", model: "", keepBridgeOnClose: true })),
   saveSettings: (baseUrl: string, apiKey: string, model: string) =>
     call<void>("SaveSettings", () => undefined, baseUrl, apiKey, model),
+  startBridge: (baseUrl: string, apiKey: string, model: string) =>
+    call<BridgeStatus>("StartBridge", () => { throw new Error("浏览器预览模式无法启动 Bridge"); }, baseUrl, apiKey, model),
+  stopBridge: () => call<BridgeStatus>("StopBridge", () => ({ running: false, port: 0, baseUrl: "", upstream: "", model: "", token: "", message: "预览模式" })),
+  bridgeStatus: () => call<BridgeStatus>("GetBridgeStatus", () => ({ running: false, port: 0, baseUrl: "", upstream: "", model: "", token: "", message: "预览模式" })),
+  login: (platform: string, username: string, password: string) =>
+    call<AccountInfo>("Login", () => { throw new Error("浏览器预览模式无法登录"); }, platform, username, password),
+  accountSelf: () => call<AccountInfo>("AccountSelf", () => { throw new Error("未登录"); }),
+  logout: () => call<void>("Logout", () => undefined),
+  listTokens: () => call<TokenInfo[]>("ListTokens", () => []),
+  fetchTokenKey: (id: number) => call<string>("FetchTokenKey", () => { throw new Error("预览模式"); }, id),
+  createToken: (name: string) => call<string>("CreateToken", () => { throw new Error("预览模式"); }, name),
+  handleDeeplink: (raw: string) => call<ExchangeResult>("HandleDeeplink", () => { throw new Error("预览模式"); }, raw),
+  checkUpdate: () => call<UpdateInfo>("CheckUpdate", () => ({ current: "0.2.0", latest: "", hasUpdate: false, url: "https://github.com/Rodert/token-helper/releases", message: "预览模式" })),
+  getVersion: () => call<string>("GetVersion", () => "0.2.0"),
+  savePreferences: (keep: boolean, platform: string) =>
+    call<void>("SavePreferences", () => undefined, keep, platform),
 };

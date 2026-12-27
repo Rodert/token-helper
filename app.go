@@ -6,12 +6,15 @@ import (
 	"strings"
 
 	"github.com/Rodert/token-helper/internal/core"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // App 是 Wails 绑定层：只做参数转发，核心逻辑在 internal/core。
 type App struct {
-	ctx    context.Context
-	engine *core.Engine
+	ctx             context.Context
+	engine          *core.Engine
+	pendingDeeplink string
 }
 
 func NewApp() *App {
@@ -23,7 +26,39 @@ func NewApp() *App {
 	return &App{engine: engine}
 }
 
-func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	// 已配置过且开启后台保持时，启动即恢复 Bridge。
+	if s, err := a.engine.LoadSettings(); err == nil && s.KeepBridgeOnClose && s.APIKey != "" && s.BaseURL != "" {
+		_, _ = a.StartBridge(s.BaseURL, s.APIKey, s.Model)
+	}
+	if a.pendingDeeplink != "" {
+		runtime.EventsEmit(ctx, "deeplink", a.pendingDeeplink)
+		a.pendingDeeplink = ""
+	}
+}
+
+// secondInstance 处理二次启动（deeplink 唤起）：显示窗口并转发链接。
+func (a *App) secondInstance(data options.SecondInstanceData) {
+	if a.ctx != nil {
+		runtime.WindowShow(a.ctx)
+		for _, arg := range data.Args {
+			if strings.HasPrefix(arg, "token-helper://") {
+				runtime.EventsEmit(a.ctx, "deeplink", arg)
+			}
+		}
+	}
+}
+
+// beforeClose：开启「关窗口保持 Bridge」且 Bridge 运行中时隐藏窗口不退出。
+func (a *App) beforeClose(ctx context.Context) bool {
+	s, _ := a.engine.LoadSettings()
+	if s.KeepBridgeOnClose && a.engine.BridgeStatus().Running {
+		runtime.WindowHide(ctx)
+		return true // 阻止退出，Bridge 后台运行；再次打开应用恢复窗口
+	}
+	return false
+}
 
 // GetTools 探测全部工具状态。
 func (a *App) GetTools() []core.ToolStatus { return a.engine.Detect() }
@@ -48,9 +83,16 @@ func (a *App) TestConnection(tool, baseURL, apiKey, model string) core.TestResul
 
 // ApplyTool 一键配置某工具，并保存本地设置（Key 只存本机 0600 文件）。
 func (a *App) ApplyTool(tool, baseURL, apiKey, model string) (*core.ApplyResult, error) {
-	res, err := a.engine.Apply(core.ApplyRequest{
-		Tool: core.ToolID(tool), BaseURL: baseURL, APIKey: apiKey, Model: model,
-	})
+	applyReq := core.ApplyRequest{Tool: core.ToolID(tool), BaseURL: baseURL, APIKey: apiKey, Model: model}
+	if core.ToolID(tool) == core.ToolCursor {
+		st, err := a.StartBridge(baseURL, apiKey, model)
+		if err != nil {
+			return nil, err
+		}
+		applyReq.BridgeToken = st.Token
+		applyReq.BridgePort = st.Port
+	}
+	res, err := a.engine.Apply(applyReq)
 	if err != nil {
 		return nil, err
 	}
@@ -84,5 +126,84 @@ func (a *App) SaveSettings(baseURL, apiKey, model string) error {
 	s.BaseURL = core.NormalizeBase(baseURL)
 	s.APIKey = strings.TrimSpace(apiKey)
 	s.Model = strings.TrimSpace(model)
+	return a.engine.SaveSettings(s)
+}
+
+// ---- 第二期：Cursor Bridge / 账号 / deeplink / 更新 ----
+
+// StartBridge 启动 Cursor 本地 Bridge（上游为当前节点+Key）。
+func (a *App) StartBridge(baseURL, apiKey, model string) (*core.BridgeStatus, error) {
+	s, _ := a.engine.LoadSettings()
+	token := s.BridgeToken
+	if token == "" {
+		token = core.GenerateBridgeToken()
+	}
+	st, err := a.engine.StartBridge(core.BridgeConfig{
+		BaseURL: baseURL, APIKey: apiKey, Model: model, Token: token, Port: s.BridgePort,
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.BridgeToken = st.Token
+	s.BridgePort = st.Port
+	_ = a.engine.SaveSettings(s)
+	return st, nil
+}
+
+// StopBridge 停止 Bridge。
+func (a *App) StopBridge() *core.BridgeStatus { return a.engine.StopBridge() }
+
+// GetBridgeStatus 查询 Bridge 状态。
+func (a *App) GetBridgeStatus() *core.BridgeStatus { return a.engine.BridgeStatus() }
+
+// Login 账号登录（New API 风格），成功后会话存钥匙串。
+func (a *App) Login(platform, username, password string) (*core.AccountInfo, error) {
+	return a.engine.Login(a.ctx, platform, username, password)
+}
+
+// AccountSelf 当前账号信息/余额。
+func (a *App) AccountSelf() (*core.AccountInfo, error) { return a.engine.AccountSelf(a.ctx) }
+
+// Logout 退出登录。
+func (a *App) Logout() { a.engine.Logout() }
+
+// ListTokens 账号令牌列表（脱敏）。
+func (a *App) ListTokens() ([]core.TokenInfo, error) { return a.engine.ListTokens(a.ctx) }
+
+// FetchTokenKey 取令牌明文 Key 填入配置。
+func (a *App) FetchTokenKey(tokenID int64) (string, error) {
+	return a.engine.FetchTokenKey(a.ctx, tokenID)
+}
+
+// CreateToken 创建令牌并返回明文 Key。
+func (a *App) CreateToken(name string) (string, error) { return a.engine.CreateToken(a.ctx, name) }
+
+// HandleDeeplink 处理 token-helper://configure?code=... 一次性短码换 Key。
+func (a *App) HandleDeeplink(raw string) (*core.ExchangeResult, error) {
+	req, err := core.ParseDeeplink(raw)
+	if err != nil {
+		return nil, err
+	}
+	s, _ := a.engine.LoadSettings()
+	platform := s.PlatformURL
+	if platform == "" {
+		platform = core.DefaultPlatformURL
+	}
+	return core.ExchangeCode(a.ctx, platform, req)
+}
+
+// CheckUpdate 检查 GitHub Releases 新版本。
+func (a *App) CheckUpdate() *core.UpdateInfo { return core.CheckUpdate(a.ctx) }
+
+// GetVersion 当前版本。
+func (a *App) GetVersion() string { return core.Version }
+
+// SavePreferences 保存偏好（关窗口保持 Bridge / 平台地址）。
+func (a *App) SavePreferences(keepBridgeOnClose bool, platformURL string) error {
+	s, _ := a.engine.LoadSettings()
+	s.KeepBridgeOnClose = keepBridgeOnClose
+	if strings.TrimSpace(platformURL) != "" {
+		s.PlatformURL = core.NormalizeBase(platformURL)
+	}
 	return a.engine.SaveSettings(s)
 }
