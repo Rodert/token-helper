@@ -313,6 +313,51 @@ func (e *Engine) patchLanguageWhitelist(m *claudeZhManifest, resDir string) (str
 	return "", nil
 }
 
+// quitClaudeDesktop 自动完全退出 Claude（零手动：汉化前自动关、汉化后自动重开）。
+// macOS 用 AppleScript 优雅退出（可能弹系统授权/协议弹窗，用户确认后继续；
+// 未确认/超时则明确报错，界面可重试重新触发）。
+func (e *Engine) quitClaudeDesktop() error {
+	if e.ClaudeRunningOverride != nil {
+		*e.ClaudeRunningOverride = false
+		return nil
+	}
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("osascript", "-e", `tell application "Claude" to quit`)
+	case "windows":
+		cmd = exec.Command("taskkill", "/IM", "Claude.exe")
+	default:
+		cmd = exec.Command("pkill", "-f", "/opt/Claude/")
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("自动退出 Claude 失败：%v %s。若刚才弹出了系统授权/协议弹窗，请点允许/同意后点重试", err, strings.TrimSpace(string(out)))
+	}
+	for i := 0; i < 50; i++ {
+		if !e.claudeDesktopRunning() {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return fmt.Errorf("Claude 未能自动退出（可能有未确认的系统弹窗或未保存内容），请处理弹窗后点重试")
+}
+
+func (e *Engine) reopenClaudeDesktop() {
+	if e.ClaudeRunningOverride != nil {
+		return
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		_ = exec.Command("open", "-a", "Claude").Start()
+	case "windows":
+		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+			_ = exec.Command(filepath.Join(local, "Programs", "claude-desktop", "Claude.exe")).Start()
+		}
+	default:
+		_ = exec.Command("/opt/Claude/claude-desktop").Start()
+	}
+}
+
 // ApplyClaudeZh 一键汉化（轻量补丁）。
 func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err error) {
 	defer func() {
@@ -327,8 +372,18 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 	if res == "" {
 		return nil, fmt.Errorf("未检测到 Claude 桌面端（/Applications/Claude.app 不存在），请先安装官方客户端")
 	}
-	if e.claudeDesktopRunning() {
-		return nil, fmt.Errorf("Claude 桌面端正在运行，请先完全退出（Cmd+Q，包括菜单栏图标），再点一键汉化")
+	wasRunning := e.claudeDesktopRunning()
+	if wasRunning {
+		e.claudeZhLog("auto-quit Claude before apply")
+		if qerr := e.quitClaudeDesktop(); qerr != nil {
+			return nil, qerr
+		}
+		defer func() {
+			if err == nil {
+				e.reopenClaudeDesktop()
+				e.claudeZhLog("auto-reopen Claude after apply")
+			}
+		}()
 	}
 	// 写入权限预检：/Applications 下应用常属管理员，无权限必须明确报错，
 	// 不能点了没反应。
@@ -402,7 +457,7 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 	if st := e.ClaudeZhStatus(); !st.Applied {
 		return nil, fmt.Errorf("汉化写入后校验未通过（中文资源或语言设置未生效），日志见 ~/.token-helper/logs/claude-zh.log，请把日志发回排查")
 	}
-	msg := "Claude 桌面端已汉化，重新打开 Claude 即可看到中文界面（主窗口/侧边栏/设置；系统菜单与在线页面可能仍为英文）。Claude 升级后若变回英文，回来重新点一键汉化"
+	msg := "Claude 桌面端已汉化并自动重新打开，即可看到中文界面（主窗口/侧边栏/设置；系统菜单与在线页面可能仍为英文）。Claude 升级后若变回英文，回来重新点一键汉化"
 	if whitelistFile == "" {
 		msg += "。注：未找到语言白名单数组，已直接设置中文语言，若未生效请反馈 Claude 版本"
 	}
@@ -419,7 +474,14 @@ func (e *Engine) RestoreClaudeZh() (result *ApplyResult, err error) {
 		}
 	}()
 	if e.claudeDesktopRunning() {
-		return nil, fmt.Errorf("Claude 桌面端正在运行，请先完全退出，再点一键还原")
+		if qerr := e.quitClaudeDesktop(); qerr != nil {
+			return nil, qerr
+		}
+		defer func() {
+			if err == nil {
+				e.reopenClaudeDesktop()
+			}
+		}()
 	}
 	m, merr := e.claudeZhManifest()
 	if merr != nil || len(m.Files) == 0 {
@@ -439,5 +501,5 @@ func (e *Engine) RestoreClaudeZh() (result *ApplyResult, err error) {
 		}
 	}
 	_ = os.RemoveAll(e.claudeZhBackupDir())
-	return &ApplyResult{Tool: "claude-desktop-zh", Message: "已还原为汉化前的原始状态，重新打开 Claude 生效"}, nil
+	return &ApplyResult{Tool: "claude-desktop-zh", Message: "已还原为汉化前的原始状态，Claude 已自动重新打开"}, nil
 }

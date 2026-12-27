@@ -65,14 +65,13 @@ func TestClaudeZhApplyRestore(t *testing.T) {
 	if st := e.ClaudeZhStatus(); !st.Applied {
 		t.Fatalf("status after: %+v", st)
 	}
-	// 运行中拒绝
+	// 运行中自动退出后还原（零手动）
 	running = true
-	if _, err := e.RestoreClaudeZh(); err == nil {
-		t.Fatal("running should refuse restore")
-	}
-	running = false
 	if _, err := e.RestoreClaudeZh(); err != nil {
-		t.Fatal(err)
+		t.Fatalf("running auto-quit restore: %v", err)
+	}
+	if running {
+		t.Fatal("should auto-quit")
 	}
 	if _, err := os.Stat(filepath.Join(i18n, "zh-CN.json")); !os.IsNotExist(err) {
 		t.Fatal("zh file should be removed")
@@ -98,8 +97,13 @@ func TestClaudeZhFailureSurfaces(t *testing.T) {
 	running := true
 	e := &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper"),
 		ClaudeDesktopDir: home, ClaudeZhResourcesDir: res, ClaudeRunningOverride: &running}
-	if _, err := e.ApplyClaudeZh(context.Background()); err == nil || !strings.Contains(err.Error(), "正在运行") {
-		t.Fatalf("running refusal: %v", err)
+	// 运行中自动退出（零手动），随后下载失败明确报错
+	t.Setenv("TOKEN_HELPER_CLAUDE_ZH_BASE", "http://127.0.0.1:1/resources")
+	if _, err := e.ApplyClaudeZh(context.Background()); err == nil || !strings.Contains(err.Error(), "下载中文翻译资源失败") {
+		t.Fatalf("auto-quit then fetch failure: %v", err)
+	}
+	if running {
+		t.Fatal("should auto-quit Claude")
 	}
 	// 资源下载失败（无缓存）明确报错
 	running = false

@@ -684,7 +684,7 @@ export default function App() {
                   <button className={`btn ${claudeZh?.applied ? "reapply" : "primary"}`}
                     disabled={busy !== "" || !claudeZh?.installed}
                     onClick={() => run("claude-zh", async () => {
-                      setClaudeZhNotice({ text: "正在汉化：下载中文资源并写入 Claude，请稍候…", ok: true });
+                      setClaudeZhNotice({ text: "正在汉化：自动退出 Claude→写入中文→自动重开。若弹出系统授权/协议弹窗，请点允许/同意，不要关闭弹窗…", ok: true });
                       try {
                         const r = await api.applyClaudeZh();
                         setClaudeZhNotice({ text: r.message, ok: true });
@@ -695,7 +695,7 @@ export default function App() {
                       }
                       setClaudeZh(await api.claudeZhStatus().catch(() => claudeZh));
                     })}>
-                    {busy === "claude-zh" ? "汉化中…" : claudeZh?.applied ? "重新汉化" : "一键汉化"}
+                    {busy === "claude-zh" ? "汉化中…" : claudeZhNotice && !claudeZhNotice.ok ? "重试汉化" : claudeZh?.applied ? "重新汉化" : "一键汉化"}
                   </button>
                   <button className="btn ghost danger" disabled={busy !== "" || !claudeZh?.applied}
                     onClick={() => { if (window.confirm("还原 Claude 桌面端为汉化前的原始状态？")) void run("claude-zh-restore", async () => {
