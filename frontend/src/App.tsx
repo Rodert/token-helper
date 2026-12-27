@@ -2,6 +2,7 @@
 // Grok Build (formerly Cursor) connects directly to the public node; the
 // local bridge is kept as an experimental fallback only.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LOGO_DATA_URI } from "./logo";
 import { ToolLogoIcon } from "./icons";
 import { api, AccountInfo, BridgeStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo } from "./api";
 
@@ -414,7 +415,7 @@ export default function App() {
       )}
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">⚿</div>
+          <img className="brand-mark" src={LOGO_DATA_URI} alt="token-helper logo" />
           <div><b>token-helper{version ? <span className="brand-ver"> v{version}</span> : null}</b><small>一键配置 AI 工具</small></div>
         </div>
         {NAV.map((n) => (

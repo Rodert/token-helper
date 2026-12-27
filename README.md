@@ -1,5 +1,7 @@
 # token-helper
 
+<p align="center"><img src="docs/Code_Generated_Image%20(1).png" alt="token-helper logo" width="128" /></p>
+
 **Connect your API key to your AI coding tools in one click — no config files to edit by hand.**
 
 [![Release](https://img.shields.io/github/v/release/Rodert/token-helper?include_prereleases&label=release)](https://github.com/Rodert/token-helper/releases)
