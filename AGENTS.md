@@ -5,7 +5,9 @@
 ## 仓库纪律
 
 - 每次改动前先同步远端基线（`git pull --rebase` 或核对远端 HEAD），推送前再复查远端 HEAD，禁止基于过期基线推送、禁止强推。
-- 一个阶段一批次推送，不逐文件推；commit message 用简体中文。
+- 一个阶段一批次推送（用户明确要求逐文件时除外）；commit message 用英文（2026-12-27 定版，可掺繁体中文但以英文为主）。
+- 对外文案英文：README、Release 标题与说明、产物说明、commit message；内部文档 develop.md/visions.md/AGENTS.md 中文保留。
+- 每次推送批次必须在 `visions.md`「变更记录」追加一条（日期、commit 短号、改了什么，日期倒序）。
 - 讨论确认的核心点当轮写进本文件与 `visions.md` 台账并随批次推送，没写进等于没定版；改版同步删旧说法，不留矛盾。
 - CI workflow 文件（`.github/workflows/*`）当前推送通道无 workflows 权限：已由维护者手动添加 `.github/workflows/build.yml`（89aff31），内容与 `docs/ci-workflow.md` 逐字一致；后续改 CI 两处同步，workflow 文件仍由维护者手动提交，不要混进推送批次，批次也不得删除/覆盖它。
 
@@ -21,7 +23,8 @@
 - 预留任意第三方 API：自定义 Base URL + Key，界面必须明确提示 Key 将发往该第三方域名。
 - Key 获取：粘贴 Key、账号登录自动拿 Key+余额（New API 风格接口）、网页一键唤起（deeplink 一次性短码，服务端待对接，规格见 `docs/服务端对接.md`）；明文 Key 永不进 deeplink，收到 key 类参数直接拒绝。
 - Cursor 走本地 Bridge（127.0.0.1 OpenAI 兼容代理 + 实例令牌校验，Cursor BYOK 指向 Bridge）；不修补 Cursor 客户端文件（原生私有协议深度接入风险高，未实现）。
-- CI 自动打包发布（2026-12-27 定版）：每次 push main 先跑单测再打包 Windows amd64 / macOS universal / Linux amd64，产物更新 Release 的 `dev` 滚动预发布；push `v*` tag 发正式版 Release；均附 SHA256SUMS.txt。
+- CI 自动打包发布（2026-12-27 定版）：每次 push main 先跑单测再打包 Windows amd64 / macOS universal / Linux amd64，产物更新 Release 的 `dev` 滚动预发布；push `v*` tag 发正式版 Release；均附 SHA256SUMS.txt。产物为安装包：Windows NSIS 安装程序（注册 `token-helper://` 协议）/ macOS DMG / Linux AppImage；打包逻辑在 `scripts/package.sh`，workflow 只调用脚本。
+- 对外文档（2026-12-27 定版）：项目按开源产品运营。`README.md` 是英文产品介绍页（对外窗口：定位、功能、下载、快速开始、首次打开放行、隐私、FAQ、路线图），不堆技术细节，License 段原文不动；全部技术细节（架构、配置写入表、安全规则、本地开发、CI/签名、服务端对接、贡献规范）放仓库根目录中文 `develop.md`（README 英文、develop.md 中文，2026-12-27 用户定版）。行为变更时两处同步。
 - 签名后置（2026-12-26 拍板）：先未签名小范围发布，不阻塞；已有付费 Apple Developer Program 会员，macOS 签名/公证配 secrets 即启用；Windows 倾向 Certum 3 年期云签名 OV，未购买。CI 签名步骤占位，secrets 未配自动跳过。
 
 ## 配置写入规则
