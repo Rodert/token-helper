@@ -248,6 +248,14 @@ func (e *Engine) Apply(req ApplyRequest) (*ApplyResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("备份原配置失败，已取消写入: %w", err)
 	}
+	// 每次配置/重新配置前另存一个带时间戳的备份版本，可追溯、可恢复任意一版。
+	op := "configure"
+	if len(e.ListBackupHistory(req.Tool)) > 0 {
+		op = "reconfigure"
+	}
+	if err := e.snapshotBeforeChange(req.Tool, op); err != nil {
+		return nil, fmt.Errorf("备份当前配置版本失败，已取消写入: %w", err)
+	}
 	switch req.Tool {
 	case ToolClaude:
 		err = e.applyClaude(path, req)

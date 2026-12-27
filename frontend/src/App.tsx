@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LOGO_DATA_URI } from "./logo";
 import { ToolLogoIcon } from "./icons";
-import { api, AccountInfo, BridgeStatus, ClaudeZhStatus, GrokDesktopStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo } from "./api";
+import { api, AccountInfo, BridgeStatus, ClaudeZhStatus, GrokDesktopStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo, BackupVersion } from "./api";
 
 interface LogLine { time: string; text: string; ok: boolean }
 
@@ -81,6 +81,8 @@ export default function App() {
   const [configOpen, setConfigOpen] = useState(false); // 配置中心默认折叠
   const [toolKeysMasked, setToolKeysMasked] = useState<Record<string, string>>({});
   const [toolKeyOpen, setToolKeyOpen] = useState("");
+  const [historyOpen, setHistoryOpen] = useState("");
+  const [histories, setHistories] = useState<Record<string, BackupVersion[]>>({});
   const [toolKeyInput, setToolKeyInput] = useState<Record<string, string>>({});
   const [modelsHint, setModelsHint] = useState("");
   const [connTest, setConnTest] = useState<TestResult | null>(null);
@@ -295,6 +297,29 @@ export default function App() {
     });
   };
 
+  const OP_LABEL: Record<string, string> = {
+    configure: "配置前", reconfigure: "重新配置前", restore: "恢复原样前",
+    localize: "汉化前", delocalize: "还原汉化前", "before-restore-version": "恢复此版前",
+  };
+  const toggleHistory = (tool: ToolStatus) => {
+    if (historyOpen === tool.id) { setHistoryOpen(""); return; }
+    setHistoryOpen(tool.id);
+    void api.listBackupHistory(tool.id)
+      .then((list) => setHistories((prev) => ({ ...prev, [tool.id]: list })))
+      .catch((e) => log(`读取备份历史失败：${e instanceof Error ? e.message : String(e)}`, false));
+  };
+  const restoreVersion = (tool: ToolStatus, v: BackupVersion) => {
+    if (!window.confirm(`恢复 ${tool.name} 到备份版本 ${v.id}（${new Date(v.createdAt).toLocaleString()}）？当前状态会先另存一版，不会丢失。`)) return;
+    void run("restore-version-" + tool.id, async () => {
+      const r = await api.restoreBackupVersion(tool.id, v.id);
+      log(`${tool.name}：${r.message}`);
+      setHistories((prev) => ({ ...prev, [tool.id]: [] }));
+      await refreshTools();
+      const list = await api.listBackupHistory(tool.id).catch(() => [] as BackupVersion[]);
+      setHistories((prev) => ({ ...prev, [tool.id]: list }));
+    });
+  };
+
   const toggleBridgeEnabled = (enabled: boolean) => run("bridge", async () => {
     const st = await api.setBridgeEnabled(enabled);
     setBridgeEnabled(enabled);
@@ -414,11 +439,27 @@ export default function App() {
             <button className="btn ghost" onClick={() => setToolKeyOpen(toolKeyOpen === t.id ? "" : t.id)}>
               {toolKeyOpen === t.id ? "收起 Key" : "专属 Key"}
             </button>
+            <button className="btn ghost" onClick={() => toggleHistory(t)}>
+              {historyOpen === t.id ? "收起备份" : "备份历史"}
+            </button>
             {t.id === "cursor" && (
               <button className="btn ghost" onClick={() => setOpenPanel(openPanel === t.id ? "" : t.id)}>
                 {openPanel === t.id ? "收起" : "桌面版说明"}
               </button>
             )}
+          </div>
+        )}
+        {historyOpen === t.id && (
+          <div className="card-panel">
+            <p className="hint">每次配置/重新配置/恢复前都会另存一个带时间戳的备份版本，不覆盖旧版；恢复任意一版前，当前状态也会先另存。</p>
+            {(histories[t.id] || []).length === 0
+              ? <p className="hint">暂无备份版本，第一次配置时自动生成。</p>
+              : (histories[t.id] || []).map((v) => (
+                <div key={v.id} className="row" style={{ justifyContent: "space-between" }}>
+                  <span className="hint">{new Date(v.createdAt).toLocaleString()} · {OP_LABEL[v.operation] || v.operation} · {v.files.length} 个文件</span>
+                  <button className="btn ghost" disabled={busy !== ""} onClick={() => restoreVersion(t, v)}>恢复此版</button>
+                </div>
+              ))}
           </div>
         )}
         {toolKeyOpen === t.id && (

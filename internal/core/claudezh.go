@@ -421,6 +421,10 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 		}
 		_ = os.Remove(probe)
 	}
+	// 汉化前另存一个带时间戳的备份版本（可追溯、可恢复任意一版）。
+	if err := e.snapshotBeforeChange("claude-desktop-zh", "localize"); err != nil {
+		return nil, fmt.Errorf("汉化前备份当前状态失败，已取消汉化: %w", err)
+	}
 	frontend, ferr := e.fetchClaudeZhResource(ctx, "frontend-zh-CN.json")
 	if ferr != nil {
 		return nil, ferr
@@ -524,6 +528,10 @@ func (e *Engine) RestoreClaudeZh() (result *ApplyResult, err error) {
 	m, merr := e.claudeZhManifest()
 	if merr != nil || len(m.Files) == 0 {
 		return nil, fmt.Errorf("没有汉化备份可还原（可能尚未汉化）")
+	}
+	// 还原前另存一个带时间戳的备份版本（备份历史保留，不随还原删除）。
+	if err := e.snapshotBeforeChange("claude-desktop-zh", "delocalize"); err != nil {
+		return nil, fmt.Errorf("还原前备份当前状态失败，已取消还原: %w", err)
 	}
 	for _, f := range m.Files {
 		if f.Existed {

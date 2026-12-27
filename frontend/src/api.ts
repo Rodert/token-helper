@@ -20,6 +20,7 @@ export interface TokenUsageInfo { name: string; balance: number; used: number; u
 export interface ExchangeResult { apiKey: string; baseUrl: string; model?: string; account?: AccountInfo }
 export interface BrowserLoginStart { url: string; platform: string }
 export interface ClaudeZhStatus { installed: boolean; applied: boolean; running: boolean; message: string }
+export interface BackupVersion { id: string; tool: string; operation: string; createdAt: string; files: string[] }
 
 type AppBindings = Record<string, (...args: unknown[]) => Promise<unknown>>;
 const bindings = (): AppBindings | null =>
@@ -59,6 +60,9 @@ export const api = {
     call<ApplyResult>("ApplyTool", () => { throw new Error("浏览器预览模式无法写入配置"); }, tool, baseUrl, apiKey, model),
   restoreTool: (tool: string) =>
     call<ApplyResult>("RestoreTool", () => { throw new Error("浏览器预览模式无法恢复配置"); }, tool),
+  listBackupHistory: (tool: string) => call<BackupVersion[]>("ListBackupHistory", () => [], tool),
+  restoreBackupVersion: (tool: string, id: string) =>
+    call<ApplyResult>("RestoreBackupVersion", () => { throw new Error("浏览器预览模式无法恢复备份"); }, tool, id),
   getSettings: () => call<Settings>("GetSettings", () => ({ baseUrl: "", apiKey: "", model: "", keepBridgeOnClose: true })),
   saveToolKey: (tool: string, key: string) =>
     call<void>("SaveToolKey", () => undefined, tool, key),

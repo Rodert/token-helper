@@ -155,6 +155,16 @@ func (a *App) RestoreTool(tool string) (*core.ApplyResult, error) {
 	return a.engine.Restore(core.ToolID(tool))
 }
 
+// ListBackupHistory 查看某工具的备份历史版本（新到旧）。
+func (a *App) ListBackupHistory(tool string) []core.BackupVersion {
+	return a.engine.ListBackupHistory(core.ToolID(tool))
+}
+
+// RestoreBackupVersion 恢复到某个备份历史版本（当前状态先另存一版）。
+func (a *App) RestoreBackupVersion(tool, id string) (*core.ApplyResult, error) {
+	return a.engine.RestoreBackupVersion(core.ToolID(tool), id)
+}
+
 // GetSettings 读取本地设置（用于回填界面；Key 只在本机进程内传递）。
 func (a *App) GetSettings() *core.Settings {
 	s, err := a.engine.LoadSettings()

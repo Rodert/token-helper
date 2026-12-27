@@ -66,8 +66,12 @@ func (e *Engine) HasBackup(tool ToolID) bool {
 	return err == nil
 }
 
-// Restore 把工具配置恢复到 token-helper 首次修改前的状态，并清除快照。
+// Restore 把工具配置恢复到 token-helper 首次修改前的状态，并清除首次
+// 快照（备份历史版本保留，可追溯）。恢复前当前状态另存一个版本。
 func (e *Engine) Restore(tool ToolID) (*ApplyResult, error) {
+	if err := e.snapshotBeforeChange(tool, "restore"); err != nil {
+		return nil, fmt.Errorf("恢复前备份当前状态失败，已取消恢复: %w", err)
+	}
 	mp := e.manifestPath(tool)
 	raw, err := os.ReadFile(mp)
 	if err != nil {
@@ -101,8 +105,20 @@ func (e *Engine) Restore(tool ToolID) (*ApplyResult, error) {
 	}
 	// 多附加文件（Claude 桌面 3P profile 等）逐字恢复。
 	e.restoreExtraFiles(tool)
-	// 清除快照，下次配置重新记录。
-	_ = os.RemoveAll(filepath.Dir(mp))
+	// 清除首次快照，下次配置重新记录；history/ 备份版本保留不删。
+	dir := filepath.Dir(mp)
+	_ = os.Remove(mp)
+	if m.BackupFile != "" {
+		_ = os.Remove(filepath.Join(dir, m.BackupFile))
+	}
+	_ = os.Remove(e.extraFilesManifestPath(tool))
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, en := range entries {
+			if len(en.Name()) > 6 && en.Name()[:6] == "extra-" {
+				_ = os.Remove(filepath.Join(dir, en.Name()))
+			}
+		}
+	}
 	return &ApplyResult{Tool: tool, ConfigPath: m.ConfigPath, Message: "已恢复到 token-helper 修改前的原始配置"}, nil
 }
 
