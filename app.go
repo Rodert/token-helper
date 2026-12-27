@@ -160,6 +160,11 @@ func (a *App) AccountSelf() (*core.AccountInfo, error) { return a.engine.Account
 // Logout 退出登录。
 func (a *App) Logout() { a.engine.Logout() }
 
+// TokenUsage 只凭 API Key 查余额（未登录路径），失败前端静默不展示。
+func (a *App) TokenUsage(baseURL, apiKey string) (*core.TokenUsageInfo, error) {
+	return core.TokenUsage(a.ctx, baseURL, apiKey)
+}
+
 // ListTokens 账号令牌列表（脱敏）。
 func (a *App) ListTokens() ([]core.TokenInfo, error) { return a.engine.ListTokens(a.ctx) }
 

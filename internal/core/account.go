@@ -557,3 +557,120 @@ func (e *Engine) SwitchTokenGroup(ctx context.Context, tokenID int64, group stri
 	}
 	return nil
 }
+
+// TokenUsageInfo 是只凭 API Key 查到的余额摘要（未登录路径）。
+// 优先用 user_quota（账户余额，平台开启 allow_user_quota_query 时返回），
+// 否则用令牌自身剩余额度。查不到时调用方静默不展示。
+type TokenUsageInfo struct {
+	Name           string  `json:"name"`
+	Balance        float64 `json:"balance"`
+	Used           float64 `json:"used"`
+	Unlimited      bool    `json:"unlimited"`
+	AccountScope   bool    `json:"accountScope"` // true=账户余额，false=令牌额度
+	CurrencySymbol string  `json:"currencySymbol"`
+	DisplayType    string  `json:"displayType"`
+	QuotaPerUnit   int64   `json:"quotaPerUnit"`
+}
+
+// TokenUsage 用 API Key 查询令牌/账户余额（GET /api/usage/token/）。
+// 失败返回 error，界面静默处理不阻塞主流程。
+func TokenUsage(ctx context.Context, baseURL, apiKey string) (*TokenUsageInfo, error) {
+	base := NormalizeBase(baseURL)
+	if base == "" || strings.TrimSpace(apiKey) == "" {
+		return nil, fmt.Errorf("缺少节点地址或 API Key")
+	}
+	client := &http.Client{Timeout: 15 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/usage/token/", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("余额查询失败（HTTP %d）", resp.StatusCode)
+	}
+	var env struct {
+		Code bool `json:"code"`
+		Data struct {
+			Name           string `json:"name"`
+			TotalUsed      int64  `json:"total_used"`
+			TotalAvailable int64  `json:"total_available"`
+			UnlimitedQuota bool   `json:"unlimited_quota"`
+			UserQuota      *struct {
+				TotalUsed      int64 `json:"total_used"`
+				TotalAvailable int64 `json:"total_available"`
+			} `json:"user_quota"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil || !env.Code {
+		return nil, fmt.Errorf("余额查询响应无法识别")
+	}
+	info := &TokenUsageInfo{Name: env.Data.Name, Unlimited: env.Data.UnlimitedQuota,
+		QuotaPerUnit: 500000, CurrencySymbol: "$", DisplayType: "USD"}
+	avail, used := env.Data.TotalAvailable, env.Data.TotalUsed
+	if env.Data.UserQuota != nil {
+		avail, used = env.Data.UserQuota.TotalAvailable, env.Data.UserQuota.TotalUsed
+		info.AccountScope = true
+		info.Unlimited = false
+	}
+	// 币种/换算与登录路径一致：读 /api/status，失败按 USD 默认。
+	rate := 1.0
+	if req2, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/status", nil); err == nil {
+		if resp2, err := client.Do(req2); err == nil {
+			body2, _ := io.ReadAll(io.LimitReader(resp2.Body, 1<<20))
+			resp2.Body.Close()
+			var env2 struct {
+				Success bool `json:"success"`
+				Data    struct {
+					QuotaPerUnit           int64   `json:"quota_per_unit"`
+					QuotaDisplayType       string  `json:"quota_display_type"`
+					CustomCurrencySymbol   string  `json:"custom_currency_symbol"`
+					CustomCurrencyExchange float64 `json:"custom_currency_exchange_rate"`
+					USDExchangeRate        float64 `json:"usd_exchange_rate"`
+					Currency               string  `json:"currency"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(body2, &env2) == nil && env2.Success {
+				st := env2.Data
+				if st.QuotaPerUnit > 0 {
+					info.QuotaPerUnit = st.QuotaPerUnit
+				}
+				switch strings.ToUpper(st.QuotaDisplayType) {
+				case "CNY", "RMB":
+					info.DisplayType, info.CurrencySymbol = "CNY", "¥"
+					if st.USDExchangeRate > 0 {
+						rate = st.USDExchangeRate
+					}
+				case "CUSTOM":
+					info.DisplayType = "CUSTOM"
+					if st.CustomCurrencySymbol != "" {
+						info.CurrencySymbol = st.CustomCurrencySymbol
+					}
+					if st.CustomCurrencyExchange > 0 {
+						rate = st.CustomCurrencyExchange
+					}
+				case "TOKENS":
+					info.DisplayType, info.CurrencySymbol = "TOKENS", ""
+				default:
+					if strings.EqualFold(st.Currency, "CNY") || strings.EqualFold(st.Currency, "RMB") {
+						info.DisplayType, info.CurrencySymbol = "CNY", "¥"
+						if st.USDExchangeRate > 0 {
+							rate = st.USDExchangeRate
+						}
+					}
+				}
+			}
+		}
+	}
+	if avail < 0 {
+		avail = 0
+	}
+	info.Balance = float64(avail) / float64(info.QuotaPerUnit) * rate
+	info.Used = float64(used) / float64(info.QuotaPerUnit) * rate
+	return info, nil
+}

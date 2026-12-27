@@ -15,6 +15,7 @@ export interface AccountInfo { userId: number; username: string; quota: number; 
 export interface GroupInfo { name: string; ratio: number; description: string }
 export interface TokenInfo { id: number; name: string; status: number; group: string; unlimitedQuota: boolean; remainQuota: number; keyMasked: string }
 export interface UpdateInfo { current: string; latest: string; hasUpdate: boolean; url: string; message: string }
+export interface TokenUsageInfo { name: string; balance: number; used: number; unlimited: boolean; accountScope: boolean; currencySymbol: string; displayType: string; quotaPerUnit: number }
 export interface ExchangeResult { apiKey: string; baseUrl: string; model?: string }
 
 type AppBindings = Record<string, (...args: unknown[]) => Promise<unknown>>;
@@ -72,6 +73,8 @@ export const api = {
   listGroups: () => call<GroupInfo[]>("ListGroups", () => []),
   switchTokenGroup: (id: number, group: string) => call<void>("SwitchTokenGroup", () => { throw new Error("预览模式"); }, id, group),
   createTokenInGroup: (name: string, group: string) => call<string>("CreateTokenInGroup", () => { throw new Error("预览模式"); }, name, group),
+  tokenUsage: (baseUrl: string, apiKey: string) =>
+    call<TokenUsageInfo>("TokenUsage", () => { throw new Error("预览模式"); }, baseUrl, apiKey),
   handleDeeplink: (raw: string) => call<ExchangeResult>("HandleDeeplink", () => { throw new Error("预览模式"); }, raw),
   checkUpdate: () => call<UpdateInfo>("CheckUpdate", () => ({ current: "0.3.0", latest: "", hasUpdate: false, url: "https://github.com/Rodert/token-helper/releases", message: "预览模式" })),
   getVersion: () => call<string>("GetVersion", () => "0.3.0"),

@@ -3,15 +3,27 @@
 // local bridge is kept as an experimental fallback only.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToolLogoIcon } from "./icons";
-import { api, AccountInfo, BridgeStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, ToolStatus, UpdateInfo } from "./api";
+import { api, AccountInfo, BridgeStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo } from "./api";
 
 interface LogLine { time: string; text: string; ok: boolean }
 
 const NAV = [
-  { id: "start", label: "开始", icon: "◈" },
+  { id: "start", label: "开始", icon: "⌂" },
   { id: "tools", label: "工具", icon: "▦" },
+  { id: "account", label: "账号", icon: "◎" },
   { id: "settings", label: "设置", icon: "⚙" },
 ] as const;
+
+const TOOL_DESC: Record<string, string> = {
+  "claude-code": "官方 CLI 智能终端工具",
+  "claude-desktop": "内部生成第三方 Gateway 配置",
+  "codex": "共用同一份本地配置",
+  "workbuddy": "本地多模型协作助手",
+  "deepseek-harness": "DeepSeek 官方开源插件配置",
+  "gemini-cli": "Google 开发命令行配置",
+  "opencode": "开源 IDE 插件与代理配置",
+  "cursor": "双名兼容，自动处理终端与桌面版路径",
+};
 
 
 function runtimeCall(name: string) {
@@ -49,8 +61,14 @@ export default function App() {
   const [copied, setCopied] = useState("");
   const [openPanel, setOpenPanel] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
+  const [modelsHint, setModelsHint] = useState("");
+  const [connTest, setConnTest] = useState<TestResult | null>(null);
+  const [keyUsage, setKeyUsage] = useState<TokenUsageInfo | null>(null);
+  const lastFetchRef = useRef("");
   const [active, setActive] = useState<string>("start");
   const [theme, setTheme] = useState<"light" | "dark">(() => {
+    const param = new URLSearchParams(window.location.search).get("theme");
+    if (param === "light" || param === "dark") return param;
     const saved = localStorage.getItem("th-theme");
     if (saved === "light" || saved === "dark") return saved;
     return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -142,19 +160,43 @@ export default function App() {
     }
   });
 
-  const fetchModelsWith = async (key: string) => {
-    const list = await api.fetchModels(effectiveBase, key);
+  const fetchModelsWith = useCallback(async (key: string, base: string) => {
+    lastFetchRef.current = base + "|" + key;
+    setModelsHint("正在自动拉取模型…");
+    const list = await api.fetchModels(base, key);
     setModels(list);
     if (list.length > 0) setModel((m) => (list.includes(m) ? m : list[0]));
-    log(`拉取到 ${list.length} 个模型`);
-  };
+    setModelsHint(list.length > 0 ? `已自动拉取 ${list.length} 个模型` : "该节点未返回模型，可手动填写模型名");
+    log(`自动拉取到 ${list.length} 个模型`);
+  }, [log]);
 
   const fetchModels = () => run("models", async () => {
     if (!apiKey.trim()) { log("请先填写 API Key", false); return; }
-    const list = await api.fetchModels(effectiveBase, apiKey.trim());
-    setModels(list);
-    if (list.length > 0 && !list.includes(model)) setModel(list[0]);
-    log(`拉取到 ${list.length} 个模型`);
+    await fetchModelsWith(apiKey.trim(), effectiveBase);
+  });
+
+  // 填了 API Key 就自动拉取全部模型（防抖；登录取 Key/切换节点/分组同样触发）
+  useEffect(() => {
+    const key = apiKey.trim();
+    if (!key || key.length < 8 || !effectiveBase) return;
+    if (lastFetchRef.current === effectiveBase + "|" + key) return;
+    const timer = setTimeout(() => {
+      if (!account) {
+        api.tokenUsage(effectiveBase, key).then(setKeyUsage).catch(() => setKeyUsage(null));
+      }
+      fetchModelsWith(key, effectiveBase).catch((e) => {
+        lastFetchRef.current = "";
+        setModelsHint(`自动拉取模型失败：${String(e)}（可检查 Key 后重试，或手动填写模型名）`);
+      });
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [apiKey, effectiveBase, fetchModelsWith, account]);
+
+  const connectivityTest = () => run("conn", async () => {
+    const tool = model.trim().startsWith("claude-") ? "claude-code" : "workbuddy";
+    const r = await api.testConnection(tool, effectiveBase, apiKey.trim(), model.trim());
+    setConnTest(r);
+    log(`连通性测试（${r.protocol}）：${r.message}`, r.ok);
   });
 
   const test = (tool: ToolStatus) => run("test-" + tool.id, async () => {
@@ -186,6 +228,9 @@ export default function App() {
     log(`实验 Bridge 已启动：${st.baseUrl}（桌面版 Grok Build 可能连不上，见说明）`);
   });
 
+  const keyMoney = (v: number) => keyUsage?.displayType === "TOKENS"
+    ? `${Math.round(v * (keyUsage.quotaPerUnit || 500000)).toLocaleString()} 额度`
+    : `${keyUsage?.currencySymbol || "$"}${v.toFixed(2)}`;
   const money = (v: number) => account?.displayType === "TOKENS"
     ? `${Math.round(v * (account.quotaPerUnit || 500000)).toLocaleString()} 额度`
     : `${account?.currencySymbol || "$"}${v.toFixed(2)}`;
@@ -206,7 +251,7 @@ export default function App() {
       if (key) {
         setApiKey(key); setSelectedToken(first.id);
         log(`已自动填入令牌「${first.name}」（分组 ${first.group || "默认"}）的 Key`);
-        await fetchModelsWith(key).catch(() => undefined);
+        await fetchModelsWith(key, effectiveBase).catch(() => undefined);
         scrollTo("tools");
       }
     }
@@ -216,7 +261,7 @@ export default function App() {
     const key = await api.fetchTokenKey(t.id);
     setApiKey(key); setSelectedToken(t.id);
     log(`已填入令牌「${t.name}」（分组 ${t.group || "默认"}）的 Key`);
-    await fetchModelsWith(key).catch(() => undefined);
+    await fetchModelsWith(key, effectiveBase).catch(() => undefined);
     scrollTo("tools");
   });
 
@@ -226,7 +271,7 @@ export default function App() {
     setTokens(await api.listTokens().catch(() => tokens));
     log(`令牌「${t.name}」已切换到分组「${group || "默认"}」，模型列表已刷新；已配置的工具请重新点一键配置`);
     if (selectedToken === t.id && apiKey.trim()) {
-      await fetchModelsWith(apiKey.trim()).catch(() => undefined);
+      await fetchModelsWith(apiKey.trim(), effectiveBase).catch(() => undefined);
     }
   });
 
@@ -236,7 +281,7 @@ export default function App() {
     setTokens(await api.listTokens().catch(() => []));
     setGroups(await api.listGroups().catch(() => groups));
     log("已创建新令牌并填入 Key，可在令牌行切换分组");
-    await fetchModelsWith(key).catch(() => undefined);
+    await fetchModelsWith(key, effectiveBase).catch(() => undefined);
     scrollTo("tools");
   });
 
@@ -246,25 +291,30 @@ export default function App() {
       <div key={t.id} className={`card ${t.configured ? "configured" : ""} ${openPanel === t.id ? "expanded" : ""}`}>
         <div className="card-head">
           <ToolLogoIcon id={t.id} name={t.name} />
-          <b>{t.name}</b>
+          <div className="card-title"><b>{t.name}</b>
+            <small>{TOOL_DESC[t.id] || t.note || ""}</small></div>
           <div className="badges">
-            <span className={`badge ${t.installed ? "ok" : ""}`}>{t.installed ? "已安装" : "未探测到"}</span>
-            {t.configured && <span className="badge ok">已配置</span>}
+            {t.id === "claude-desktop" && !t.configured
+              ? <span className="badge warn">⚠ 需 Gateway 代理</span>
+              : t.configured
+                ? <span className="badge ok">● {tests[t.id]?.ok ? "已配置 · 连通正常" : "已配置"}</span>
+                : t.installed
+                  ? <span className="badge ok">● 已检测（未配置）</span>
+                  : <span className="badge">● 未配置</span>}
           </div>
         </div>
         {t.configured && <p className="meta">{t.currentBase} · {t.currentModel}</p>}
-        {t.configPath && <p className="meta"><code>{t.configPath}</code></p>}
         {t.note && <p className="hint">{t.note}</p>}
         {tr && <div className={`test-result ${tr.ok ? "ok" : "bad"}`}>{tr.ok ? "✓ " : "✗ "}{tr.message}{tr.ttftMs > 0 ? `（首包 ${tr.ttftMs}ms）` : ""}</div>}
         {t.canApply && (
           <div className="actions">
-            <button className="btn primary" disabled={!ready || busy !== ""} onClick={() => apply(t)}>
-              {busy === "apply-" + t.id ? "配置中…" : "一键配置"}
+            <button className={`btn ${t.configured ? "reapply" : "primary"}`} disabled={!ready || busy !== ""} onClick={() => apply(t)}>
+              {busy === "apply-" + t.id ? "配置中…" : t.configured ? "重新配置" : "一键配置"}
             </button>
             <button className="btn" disabled={!ready || busy !== ""} onClick={() => test(t)}>
               {busy === "test-" + t.id ? "测试中…" : "测试连通"}
             </button>
-            <button className="btn ghost danger" disabled={!t.hasBackup || busy !== ""} onClick={() => restore(t)}>恢复</button>
+            <button className="btn ghost danger" disabled={!t.hasBackup || busy !== ""} onClick={() => restore(t)}>{t.configured ? "恢复原样" : "恢复"}</button>
             {(t.id === "cursor" || t.id === "claude-desktop") && (
               <button className="btn ghost" onClick={() => setOpenPanel(openPanel === t.id ? "" : t.id)}>
                 {openPanel === t.id ? "收起" : t.id === "cursor" ? "桌面版填写方法" : "导入方法"}
@@ -370,31 +420,32 @@ export default function App() {
         {NAV.map((n) => (
           <button key={n.id} className={`nav-item ${active === n.id ? "active" : ""}`} onClick={() => scrollTo(n.id)}>
             <span aria-hidden>{n.icon}</span><span>{n.label}</span>
-            {n.id === "tools" && <span className={`dot ${configuredCount > 0 ? "on" : ""}`} />}
+            {n.id === "tools" && <span className="nav-count">{tools.length || 8}</span>}
           </button>
         ))}
         <button className={`account-entry ${active === "account" ? "active" : ""}`} onClick={() => scrollTo("account")}>
           <span className="account-avatar" aria-hidden>{account ? account.username[0]?.toUpperCase() : "◎"}</span>
           <span className="account-meta">
-            <b>{account ? account.username : "账号登录"}</b>
-            <small>{account ? `余额 ${money(account.balance)}` : "登录后自动拿 Key"}</small>
+            <b>{account ? account.username : keyUsage ? (keyUsage.name || "API Key") : "账号登录"}</b>
+            <small>{account ? "● 已登录" : keyUsage ? "● 已用 Key 查询" : "登录后自动拿 Key"}</small>
+            {account && <span className="account-money">账户余额：{money(account.balance)}<br />累计已用：{money(account.used)}</span>}
+            {!account && keyUsage && <span className="account-money">{keyUsage.unlimited ? "额度：不限额" : `账户余额：${keyMoney(keyUsage.balance)}`}<br />累计已用：{keyMoney(keyUsage.used)}</span>}
           </span>
-          <span className={`dot ${account ? "on" : ""}`} />
         </button>
         <div className="sidebar-foot">
-          Key 优先存系统钥匙串，只保存在本机
+          🔒 Key 仅存系统钥匙串，仅保存在本机
         </div>
       </aside>
 
       <div className="main" ref={mainRef}>
         <div className="topbar">
-          <span className="chip"><span className={`dot ${effectiveBase ? "on" : ""}`} />节点 <b>{nodeName}</b></span>
-          <span className="chip">模型 <b>{model.trim() || "未选择"}</b></span>
-          <span className="chip">已配置 <b>{configuredCount}/{tools.length}</b></span>
+          <span className="chip"><span className={`dot ${effectiveBase ? "on" : ""}`} />当前节点：<b>{nodeName}{pings[effectiveBase]?.reachable ? ` (${pings[effectiveBase].latencyMs}ms)` : ""}</b></span>
+          <span className="chip">默认模型：<b>{model.trim() || "未选择"}</b></span>
+          <span className="chip">已配置工具：<b>{configuredCount} / {tools.length}</b></span>
           <span className="spacer" />
-          <button className="icon-btn help-btn" title="帮助说明" aria-label="帮助说明" onClick={() => setHelpOpen(true)}>?</button>
+          <button className="icon-btn" title="帮助说明" aria-label="帮助说明" onClick={() => setHelpOpen(true)}>？ 帮助说明</button>
           <button className="icon-btn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-            {theme === "dark" ? "☀ 浅色" : "☾ 深色"}
+            {theme === "dark" ? "☀ 浅色模式" : "☾ 深色模式"}
           </button>
           <button className="icon-btn" title="最大化 / 还原窗口" onClick={() => runtimeCall("WindowToggleMaximise")}>⛶ 最大化</button>
           <button className="icon-btn" title="全屏 / 退出全屏" onClick={() => runtimeCall("WindowFullscreen")}>全屏</button>
@@ -404,24 +455,26 @@ export default function App() {
           {secretWarning && <div className="warn-box">{secretWarning}</div>}
 
           <section id="start">
-            <div className="section-head"><h2>开始</h2><p>选节点、填 Key、选模型，然后去「工具」点一键配置</p><span className="spacer" />
-              <button className="btn small" onClick={pingAll} disabled={busy !== ""}>{busy === "ping" ? "测速中…" : "全部测速"}</button>
+            <div className="section-head start-head"><div><h2>开始</h2><p>一键配置 API 节点、Key 与默认模型，然后注入本地 AI 工具</p></div><span className="spacer" />
+              <button className="btn small" onClick={pingAll} disabled={busy !== ""}>{busy === "ping" ? "测速中…" : "⚡ 全部测速"}</button>
             </div>
-            <div className="panel">
+            <div className="panel config-center">
+              <h3>配置中心</h3>
+              <label className="field step-label">1. 选择 API 节点</label>
               <div className="nodes">
                 {nodes.map((n) => (
                   <button key={n.baseUrl} className={`node ${!useCustom && baseUrl === n.baseUrl ? "selected" : ""}`}
                     onClick={() => { setUseCustom(false); setBaseUrl(n.baseUrl); }}>
                     <span className="node-top"><b>{n.name}</b>
                       {pings[n.baseUrl] && <span className={`ping ${pings[n.baseUrl].reachable ? "ok" : "bad"}`}>
-                        {pings[n.baseUrl].reachable ? `${pings[n.baseUrl].latencyMs}ms` : "不可达"}</span>}
+                        ● {pings[n.baseUrl].reachable ? `${pings[n.baseUrl].latencyMs}ms${n.name === "高速节点" ? " (推荐)" : ""}` : "不可达"}</span>}
                     </span>
-                    <code>{n.baseUrl}</code>
+                    <code>{n.baseUrl.replace(/^https?:\/\//, "")}</code>
                   </button>
                 ))}
                 <button className={`node ${useCustom ? "selected" : ""}`} onClick={() => setUseCustom(true)}>
                   <span className="node-top"><b>自定义第三方 API</b></span>
-                  <code>填任意 OpenAI / Anthropic 兼容地址</code>
+                  <code>填入 OpenAI / Anthropic 兼容地址…</code>
                 </button>
               </div>
               {useCustom && (
@@ -433,15 +486,16 @@ export default function App() {
               )}
               <div className="two-col" style={{ marginTop: 6 }}>
                 <div>
-                  <label className="field">API Key</label>
+                  <label className="field step-label">2. API Key</label>
                   <div className="row">
                     <input className="input grow" type={showKey ? "text" : "password"} placeholder="sk-..."
                       value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" />
                     <button className="btn" onClick={() => setShowKey(!showKey)}>{showKey ? "隐藏" : "显示"}</button>
                   </div>
+                  <p className="hint key-links">🔑 <button className="link-btn" onClick={() => scrollTo("account")}>账号登录自动取数</button> · 网页一键唤起 (DeepLink)</p>
                 </div>
                 <div>
-                  <label className="field">模型</label>
+                  <label className="field step-label">3. 默认模型 &amp; 测试</label>
                   <div className="row">
                     {models.length > 0 ? (
                       <select className="input grow" value={model} onChange={(e) => setModel(e.target.value)}>
@@ -451,17 +505,21 @@ export default function App() {
                       <input className="input grow" placeholder="模型名，如 gpt-5.6-sol"
                         value={model} onChange={(e) => setModel(e.target.value)} />
                     )}
-                    <button className="btn" onClick={fetchModels} disabled={busy !== "" || !effectiveBase}>
-                      {busy === "models" ? "拉取中…" : "拉取模型"}
+                    <button className="btn conn-btn" onClick={connectivityTest} disabled={busy !== "" || !ready}>
+                      {busy === "conn" ? "测试中…" : "⚡ 连通性测试"}
                     </button>
                   </div>
+                  {modelsHint && <p className="hint">{modelsHint}</p>}
+                  {connTest && <p className={`conn-result ${connTest.ok ? "ok" : "bad"}`}>
+                    {connTest.ok ? `✓ 连通正常（流式测试通过${connTest.ttftMs > 0 ? ` · 延迟 ${connTest.ttftMs}ms` : ""}）` : `✗ ${connTest.message}`}
+                  </p>}
                 </div>
               </div>
             </div>
           </section>
 
           <section id="tools">
-            <div className="section-head"><h2>工具</h2>
+            <div className="section-head"><h2>工具一键配置 ({tools.length || 8})</h2>
               <p>{ready ? "点一键配置写入，重启对应工具后生效" : "先选好节点、填好 Key 和模型，按钮才会启用"}</p>
               <span className="spacer" />
               <button className="btn small" onClick={refreshTools} disabled={busy !== ""}>重新探测</button>
