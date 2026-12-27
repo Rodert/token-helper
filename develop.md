@@ -151,7 +151,9 @@ Go 版本取自 `go.mod`（`go-version-file`，开模块/构建缓存），Node 
 
 两个功能与平台服务端交互，完整规格见 [`docs/服务端对接.md`](docs/服务端对接.md)。
 
-**网页一键唤起（客户端就绪，服务端待对接）。** 网页控制台打开 `token-helper://configure?code=<一次性短码>&node=<端点>`。应用通过 `POST /api/token-helper/exchange` 兑换短时、单次使用的短码（≤5 分钟、≥128 位熵、服务端只存哈希），拿到 `{api_key, base_url, model}` 预填界面。链接携带明文 Key 直接拒绝。`token-helper://` 协议注册由 Windows NSIS 安装包自动完成（HKCU，卸载清除），macOS 需 Info.plist 声明；调试期手动注册方法见 `docs/调试指南.md` 第 5 节。
+**浏览器授权登录（主流程，2026-12-27 定版）。** 点账号区「浏览器授权登录」→ 应用生成随机 state 打开默认平台 `https://ai.silicogrove.com/token-helper/authorize?state=...&app=token-helper&redirect_uri=token-helper://auth`（平台地址/授权路径可配置）→ 网页借 New API 登录态确认（验证码/2FA 在网页完成）→ 跳 `token-helper://auth?code=<一次性短码>&state=...` → 应用校验 state（不匹配/超时/重放拒绝）后 `POST /api/token-helper/exchange` 兑换会话+Key，余额/累计/分组/自动填 Key 拉模型全通。服务端交付物 `server/token-helper-auth/`：独立小服务不改 New API 源码，同域名反代 `/token-helper/*`+`/api/token-helper/*`，短码 5 分钟一次性只存哈希、限流；部署 3 步见其 README，未真机部署验证。
+
+**网页一键唤起（兼容）。** 网页控制台打开 `token-helper://configure?code=<一次性短码>&node=<端点>`，同一兑换接口预填界面。链接携带明文 Key 直接拒绝。`token-helper://` 协议注册由 Windows NSIS 安装包自动完成（HKCU，卸载清除），macOS Info.plist 声明；调试期手动注册方法见 `docs/调试指南.md` 第 5 节。
 
 **账号登录（New API 风格接口）。** 客户端直接用平台现有接口，服务端无需改造：
 
@@ -166,7 +168,7 @@ Go 版本取自 `go.mod`（`go-version-file`，开模块/构建缓存），Node 
 | `POST /api/token/:id/key` | 取令牌明文 Key |
 | `POST /api/token/` | 创建令牌 |
 
-登录成功后自动填入首个启用令牌的 Key、拉取模型并直达工具一键配置；令牌行可切换分组（Codex 等多分组场景），切换后刷新模型列表并提示重新一键配置受影响工具。平台开启登录验证码或账号启用两步验证时，应用给出可读提示并回退粘贴 Key——永不尝试绕过验证。密码不保存，会话存钥匙串。
+登录成功后自动填入令牌 Key、拉取模型并直达工具一键配置；令牌行可切换分组（Codex 等多分组场景），切换后刷新模型列表并提示重新一键配置受影响工具。浏览器授权为主流程；账号密码登录为回退，平台开启验证码/两步验证时密码登录给出可读提示——永不尝试绕过验证。密码不保存，会话存钥匙串。
 
 **更新检查。** 应用查 GitHub Releases 比较版本，提示并打开下载页，不做静默自更新。
 

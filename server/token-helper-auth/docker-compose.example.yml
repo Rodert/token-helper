@@ -1,0 +1,17 @@
+# 与 New API 同机部署示例：把本服务加入 New API 的 compose 网络，
+# 再在反代（Nginx/Caddy/Cloudflare Tunnel 等）把同域名下的
+# /token-helper/* 与 /api/token-helper/* 转到本服务 8090 端口。
+services:
+  token-helper-auth:
+    build: .
+    restart: unless-stopped
+    environment:
+      LISTEN_ADDR: ":8090"
+      # New API 内网地址（容器名或 127.0.0.1:端口，按你的部署改）
+      NEWAPI_INTERNAL_URL: "http://new-api:3000"
+      # 平台公网地址（节点根地址，不带 /v1）
+      PUBLIC_BASE_URL: "https://ai.silicogrove.com"
+      # 可选：授权后应用默认模型
+      DEFAULT_MODEL: ""
+    ports:
+      - "127.0.0.1:8090:8090"

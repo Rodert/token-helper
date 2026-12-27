@@ -205,7 +205,26 @@ func (a *App) GetGrokDesktopStatus() core.GrokDesktopStatus {
 // LaunchGrokBuild 以本地桥导向启动 Grok Build 桌面版。
 func (a *App) LaunchGrokBuild() error { return a.engine.LaunchGrokBuild() }
 
-// Login 账号登录（New API 风格），成功后会话存钥匙串。
+// StartBrowserLogin 发起浏览器授权登录：生成 state 并打开平台授权页，
+// 浏览器登录确认后经 token-helper://auth 跳回应用完成登录。
+func (a *App) StartBrowserLogin(platform, authPath string) (*core.BrowserLoginStart, error) {
+	start, err := a.engine.StartBrowserLogin(platform, authPath)
+	if err != nil {
+		return nil, err
+	}
+	s, _ := a.engine.LoadSettings()
+	s.PlatformURL = start.Platform
+	if strings.TrimSpace(authPath) != "" {
+		s.AuthPath = strings.TrimSpace(authPath)
+	}
+	_ = a.engine.SaveSettings(s)
+	if a.ctx != nil {
+		runtime.BrowserOpenURL(a.ctx, start.URL)
+	}
+	return start, nil
+}
+
+// Login 账号密码登录（New API 风格，回退方式），成功后会话存钥匙串。
 func (a *App) Login(platform, username, password string) (*core.AccountInfo, error) {
 	return a.engine.Login(a.ctx, platform, username, password)
 }
@@ -245,18 +264,11 @@ func (a *App) CreateTokenInGroup(name, group string) (string, error) {
 	return a.engine.CreateTokenInGroup(a.ctx, name, group)
 }
 
-// HandleDeeplink 处理 token-helper://configure?code=... 一次性短码换 Key。
+// HandleDeeplink 处理 token-helper://auth（浏览器授权回调，校验 state）
+// 与 token-helper://configure（网页一键唤起）一次性短码兑换。
 func (a *App) HandleDeeplink(raw string) (*core.ExchangeResult, error) {
-	req, err := core.ParseDeeplink(raw)
-	if err != nil {
-		return nil, err
-	}
 	s, _ := a.engine.LoadSettings()
-	platform := s.PlatformURL
-	if platform == "" {
-		platform = core.DefaultPlatformURL
-	}
-	return core.ExchangeCode(a.ctx, platform, req)
+	return a.engine.HandleDeeplink(a.ctx, raw, s.PlatformURL)
 }
 
 // CheckUpdate 检查 GitHub Releases 新版本。
@@ -265,12 +277,13 @@ func (a *App) CheckUpdate() *core.UpdateInfo { return core.CheckUpdate(a.ctx) }
 // GetVersion 当前版本。
 func (a *App) GetVersion() string { return core.Version }
 
-// SavePreferences 保存偏好（关窗口保持本地桥 / 平台地址）。
-func (a *App) SavePreferences(keepBridgeOnClose bool, platformURL string) error {
+// SavePreferences 保存偏好（关窗口保持本地桥 / 平台地址 / 授权路径）。
+func (a *App) SavePreferences(keepBridgeOnClose bool, platformURL, authPath string) error {
 	s, _ := a.engine.LoadSettings()
 	s.KeepBridgeOnClose = keepBridgeOnClose
 	if strings.TrimSpace(platformURL) != "" {
 		s.PlatformURL = core.NormalizeBase(platformURL)
 	}
+	s.AuthPath = strings.TrimSpace(authPath)
 	return a.engine.SaveSettings(s)
 }

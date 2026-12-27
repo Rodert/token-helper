@@ -51,7 +51,9 @@ export default function App() {
   const [grokDesktop, setGrokDesktop] = useState<GrokDesktopStatus | null>(null);
   const [keepBridge, setKeepBridge] = useState(true);
   const [secretWarning, setSecretWarning] = useState("");
-  const [platform, setPlatform] = useState("https://ai.chongplus.plus");
+  const [platform, setPlatform] = useState("https://ai.silicogrove.com");
+  const [authPath, setAuthPath] = useState("/token-helper/authorize");
+  const [authWaiting, setAuthWaiting] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [account, setAccount] = useState<AccountInfo | null>(null);
@@ -110,6 +112,7 @@ export default function App() {
       setToolKeysMasked(new URLSearchParams(window.location.search).get("mockToolKey") === "1"
         ? { "claude-code": "sk-c••••1234" } : (s.toolKeysMasked || {}));
       if (s.platformUrl) setPlatform(s.platformUrl);
+      if (s.authPath) setAuthPath(s.authPath);
       if (s.username) setUsername(s.username);
       if (s.secretWarning) setSecretWarning(s.secretWarning);
       setVersion(await api.getVersion().catch(() => ""));
@@ -128,12 +131,25 @@ export default function App() {
       }).catch(() => undefined);
       const rt = (window as unknown as { runtime?: { EventsOn?: (n: string, cb: (raw: string) => void) => void } }).runtime;
       rt?.EventsOn?.("deeplink", (raw: string) => {
-        api.handleDeeplink(raw).then((r) => {
+        api.handleDeeplink(raw).then(async (r) => {
+          setAuthWaiting(false);
           setApiKey(r.apiKey);
           if (r.model) setModel(r.model);
-          log(`已通过网页一键唤起获取配置（节点 ${r.baseUrl}），请确认模型后点一键配置`);
+          if (r.baseUrl && ns.some((n) => n.baseUrl === r.baseUrl)) { setUseCustom(false); setBaseUrl(r.baseUrl); }
+          if (r.account) {
+            setAccount(r.account);
+            const [ts, gs] = await Promise.all([
+              api.listTokens().catch(() => [] as TokenInfo[]),
+              api.listGroups().catch(() => [] as GroupInfo[]),
+            ]);
+            setTokens(ts); setGroups(gs);
+            const sym = r.account.currencySymbol || "$";
+            log(`浏览器授权登录成功：${r.account.username}，余额 ${sym}${r.account.balance.toFixed(2)}，累计已用 ${sym}${r.account.used.toFixed(2)}，已自动填入 Key`);
+          } else {
+            log(`已通过网页一键唤起获取配置（节点 ${r.baseUrl}），请确认模型后点一键配置`);
+          }
           scrollTo("tools");
-        }).catch((e) => log(`一键唤起失败：${String(e)}`, false));
+        }).catch((e) => { setAuthWaiting(false); log(`授权登录失败：${String(e)}`, false); });
       });
       await refreshTools();
     })();
@@ -257,6 +273,12 @@ export default function App() {
   const money = (v: number) => account?.displayType === "TOKENS"
     ? `${Math.round(v * (account.quotaPerUnit || 500000)).toLocaleString()} 额度`
     : `${account?.currencySymbol || "$"}${v.toFixed(2)}`;
+
+  const doBrowserLogin = () => run("browser-login", async () => {
+    const start = await api.startBrowserLogin(platform.trim(), authPath.trim());
+    setAuthWaiting(true);
+    log(`已打开浏览器授权页（${start.platform}），在网页登录确认后会自动跳回应用完成登录`);
+  });
 
   const doLogin = () => run("login", async () => {
     const info = await api.login(platform.trim(), username.trim(), password);
@@ -425,7 +447,7 @@ export default function App() {
       <label className="switch-row">
         <input type="checkbox" checked={keepBridge} onChange={(e) => {
           setKeepBridge(e.target.checked);
-          api.savePreferences(e.target.checked, platform).catch(() => undefined);
+          api.savePreferences(e.target.checked, platform, authPath).catch(() => undefined);
         }} /> 关闭窗口时保持本地桥后台运行
       </label>
       <p className="hint">
@@ -445,14 +467,14 @@ export default function App() {
               <button className="icon-btn" aria-label="关闭帮助" onClick={() => setHelpOpen(false)}>✕</button></div>
             <h4>使用步骤</h4>
             <ol className="guide">
-              <li>在「开始」选节点（高速节点 / 主节点），粘贴 Key，或点左下角登录账号自动拿 Key。</li>
+              <li>在「开始」选节点（高速节点 / 主节点），粘贴 Key，或点左下角「浏览器授权登录」跳网页确认后自动拿 Key。</li>
               <li>选模型（可先拉取模型列表），需要时点「全部测速」看节点延迟。</li>
               <li>在「工具」对要用的工具点「一键配置」，重启该工具后生效；可点「测试连通」验证。</li>
               <li>配置错了点「恢复」，回到配置前的原始状态。</li>
             </ol>
             <h4>常见问题</h4>
             <p className="hint"><b>一键配置按钮是灰的？</b>先选好节点、填好 Key 和模型。</p>
-            <p className="hint"><b>登录失败？</b>平台开启验证码/两步验证时，改用粘贴 Key。</p>
+            <p className="hint"><b>登录失败？</b>优先用浏览器授权登录（网页里完成验证码/两步验证）；仍失败可粘贴 Key。</p>
             <p className="hint"><b>Grok Build（原 Cursor）桌面版怎么用？</b>一键配置默认开启本地桥并修补桌面版，免费/未登录也能用，重启客户端选模型即可；出现「已切换到其他服务器」拦截时，完全退出客户端后点「恢复原样」回到官方。本地桥可在卡片面板手动关。</p>
             <p className="hint"><b>切换分组？</b>左下角进账号区，令牌行下拉切换分组（Codex 多分组在此切换）。</p>
             <p className="hint">更多排查见<a href="https://github.com/Rodert/token-helper/blob/main/docs/%E8%B0%83%E8%AF%95%E6%8C%87%E5%8D%97.md" target="_blank" rel="noreferrer">调试指南</a>。</p>
@@ -637,13 +659,27 @@ export default function App() {
                 <>
                   <div className="row">
                     <input className="input grow" placeholder="平台地址" value={platform} onChange={(e) => setPlatform(e.target.value)} />
-                    <input className="input grow" placeholder="用户名" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
-                    <input className="input grow" type="password" placeholder="密码" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-                    <button className="btn primary" onClick={doLogin} disabled={busy !== "" || !username || !password}>
-                      {busy === "login" ? "登录中…" : "登录"}
+                    <button className="btn primary" onClick={doBrowserLogin} disabled={busy !== "" || !platform.trim()}>
+                      {authWaiting ? "等待浏览器授权…" : "🌐 浏览器授权登录"}
                     </button>
                   </div>
-                  <p className="hint">登录后可查看余额、选令牌自动填入。平台开启验证码/两步验证时请改用粘贴 Key 或网页一键唤起。密码只发往平台地址，不保存。</p>
+                  <p className="hint">点按钮跳到平台网页登录确认，自动跳回应用：余额、累计已用、令牌分组与 Key 全部自动就绪，不用在应用里输密码。</p>
+                  <details>
+                    <summary className="hint" style={{ cursor: "pointer" }}>其他方式：账号密码登录 / 授权路径设置</summary>
+                    <div className="row" style={{ marginTop: 8 }}>
+                      <input className="input grow" placeholder="用户名" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+                      <input className="input grow" type="password" placeholder="密码" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+                      <button className="btn" onClick={doLogin} disabled={busy !== "" || !username || !password}>
+                        {busy === "login" ? "登录中…" : "密码登录"}
+                      </button>
+                    </div>
+                    <div className="row" style={{ marginTop: 8 }}>
+                      <input className="input grow" placeholder="授权页路径，如 /token-helper/authorize" value={authPath}
+                        onChange={(e) => setAuthPath(e.target.value)}
+                        onBlur={() => api.savePreferences(keepBridge, platform, authPath).catch(() => undefined)} />
+                    </div>
+                    <p className="hint">密码只发往平台地址，不保存；平台开启验证码/两步验证时用浏览器授权或粘贴 Key。</p>
+                  </details>
                 </>
               )}
             </div>

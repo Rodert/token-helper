@@ -20,6 +20,7 @@ type Settings struct {
 	NodesURL string `json:"nodesUrl,omitempty"` // 远程节点列表地址覆盖；"off"=关闭
 
 	PlatformURL       string            `json:"platformUrl,omitempty"` // 账号/短码对接的平台地址
+	AuthPath          string            `json:"authPath,omitempty"`    // 浏览器授权页路径（默认 /token-helper/authorize）
 	Username          string            `json:"username,omitempty"`
 	KeepBridgeOnClose bool              `json:"keepBridgeOnClose"`       // 关窗口不退出，本地桥后台运行
 	BridgeEnabled     *bool             `json:"bridgeEnabled,omitempty"` // 本地桥开关：nil=默认开启，用户手动关后为 false

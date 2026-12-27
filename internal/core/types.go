@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // ToolID 标识一个受支持的 AI 工具。
@@ -98,6 +99,8 @@ type Engine struct {
 	secretBox        *secretBox
 	bridge           *Bridge
 	account          *AccountClient
+	authMu           sync.Mutex
+	pendingAuth      *pendingBrowserAuth
 }
 
 // NewEngine 按真实用户主目录构造 Engine。

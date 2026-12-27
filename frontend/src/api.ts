@@ -9,7 +9,7 @@ export interface NodeInfo { name: string; baseUrl: string; custom: boolean }
 export interface PingResult { baseUrl: string; reachable: boolean; latencyMs: number; status: number; error?: string }
 export interface TestResult { ok: boolean; status: number; ttftMs: number; protocol: string; message: string }
 export interface ApplyResult { tool: string; configPath: string; backupPath?: string; message: string }
-export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; username?: string; keepBridgeOnClose: boolean; bridgeEnabled?: boolean; toolKeysMasked?: Record<string, string>; secretBackend?: string; secretWarning?: string }
+export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; authPath?: string; username?: string; keepBridgeOnClose: boolean; bridgeEnabled?: boolean; toolKeysMasked?: Record<string, string>; secretBackend?: string; secretWarning?: string }
 export interface GrokDesktopStatus { installed: boolean; version: string; strategy: string; patched: boolean; backend: string; lastRequestAt: string; message: string }
 export interface BridgeStatus { running: boolean; port: number; baseUrl: string; upstream: string; model: string; token: string; message: string }
 export interface AccountInfo { userId: number; username: string; quota: number; usedQuota: number; quotaPerUnit: number; balanceUsd: number; balance: number; used: number; currencySymbol: string; displayType: string }
@@ -17,7 +17,8 @@ export interface GroupInfo { name: string; ratio: number; description: string }
 export interface TokenInfo { id: number; name: string; status: number; group: string; unlimitedQuota: boolean; remainQuota: number; keyMasked: string }
 export interface UpdateInfo { current: string; latest: string; hasUpdate: boolean; url: string; message: string }
 export interface TokenUsageInfo { name: string; balance: number; used: number; unlimited: boolean; accountScope: boolean; currencySymbol: string; displayType: string; quotaPerUnit: number }
-export interface ExchangeResult { apiKey: string; baseUrl: string; model?: string }
+export interface ExchangeResult { apiKey: string; baseUrl: string; model?: string; account?: AccountInfo }
+export interface BrowserLoginStart { url: string; platform: string }
 
 type AppBindings = Record<string, (...args: unknown[]) => Promise<unknown>>;
 const bindings = (): AppBindings | null =>
@@ -72,6 +73,8 @@ export const api = {
     call<void>("LaunchGrokBuild", () => { throw new Error("浏览器预览模式无法启动 Grok Build"); }),
   stopBridge: () => call<BridgeStatus>("StopBridge", () => ({ running: false, port: 0, baseUrl: "", upstream: "", model: "", token: "", message: "预览模式" })),
   bridgeStatus: () => call<BridgeStatus>("GetBridgeStatus", () => ({ running: false, port: 0, baseUrl: "", upstream: "", model: "", token: "", message: "预览模式" })),
+  startBrowserLogin: (platform: string, authPath: string) =>
+    call<BrowserLoginStart>("StartBrowserLogin", () => { throw new Error("浏览器预览模式无法授权登录"); }, platform, authPath),
   login: (platform: string, username: string, password: string) =>
     call<AccountInfo>("Login", () => { throw new Error("浏览器预览模式无法登录"); }, platform, username, password),
   accountSelf: () => call<AccountInfo>("AccountSelf", () => { throw new Error("未登录"); }),
@@ -87,6 +90,6 @@ export const api = {
   handleDeeplink: (raw: string) => call<ExchangeResult>("HandleDeeplink", () => { throw new Error("预览模式"); }, raw),
   checkUpdate: () => call<UpdateInfo>("CheckUpdate", () => ({ current: "0.3.0", latest: "", hasUpdate: false, url: "https://github.com/Rodert/token-helper/releases", message: "预览模式" })),
   getVersion: () => call<string>("GetVersion", () => "0.3.0"),
-  savePreferences: (keep: boolean, platform: string) =>
-    call<void>("SavePreferences", () => undefined, keep, platform),
+  savePreferences: (keep: boolean, platform: string, authPath: string) =>
+    call<void>("SavePreferences", () => undefined, keep, platform, authPath),
 };

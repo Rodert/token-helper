@@ -22,7 +22,7 @@
 | 2026-12-26 | 许可证 PolyForm Noncommercial 1.0.0 | README 双语 License 段 + LICENSE 全文；商用需单独书面授权 |
 | 2026-12-26 | 默认自有 API + 预留第三方 | 预置 `ai.chongplus.plus`（高速节点）、`api.chongplus.plus`（主节点）；可填任意第三方 Base URL + Key，界面提示 Key 发往域名 |
 | 2026-12-26 | 节点远程下发启用 | 默认从本仓库 `nodes.json` 拉取（raw.githubusercontent），改仓库文件即更新节点；可覆盖/关闭，失败回退内置 |
-| 2026-12-26 | Key 三种获取方式 | 粘贴 Key + 账号登录自动拿 Key/余额 + 网页一键唤起短码（服务端待对接） |
+| 2026-12-27 | 浏览器授权登录定版 | 基于用户 New API 平台（默认 https://ai.silicogrove.com，平台/授权路径可配置）：点登录开授权页带 state，网页确认跳 token-helper://auth 一次性短码，校验 state 兑换会话/Key/余额/分组；服务端独立小服务 server/token-helper-auth（不改官方源码、同域名反代、短码哈希一次性限流）待部署验证；密码登录/粘贴 Key/网页唤起回退 |
 | 2026-12-27 | Grok Build 本地桥默认开启（推翻旧决策） | 用户定版：「配置启动就直接默认把桥开启，用户想关可手动关，不写成实验功能；免费/未登录也要能用」。一张卡一键配置：终端版 ~/.grok/config.toml 保底 + 本地桥 127.0.0.1:18969 默认开启（启动/一键配置自动拉起，开关手动关并还原官方）+ 多策略修补桌面版（bundle JS+校验和、state.vscdb 目标键组合、settings、私有推理 TOML、旧版启动参数）。真机 3.36.4 只改 backend 键被本地拦截零请求，单键不够；拦截绕过组合证据来自公开教程行为，真机验证待日志迭代。恢复原样逐字还原 |
 | 2026-12-27 | 界面改版+二次简化 | 左侧导航（开始/工具/账号/设置）+ 顶部状态条 + 工具卡片网格，深浅色可切换；窗口 1180x780 可缩放/最大化/全屏，宽屏多列自适应（参考 cc-switch/AI-Helper 布局语言，不复制代码）；用户反馈太乱后撤 Grok 独立专区、去概览重复、降信息密度 |
 | 2026-12-26 | Wails v2（Go）+ React/TS | 与 wxbot 同栈；Windows + macOS；简体中文界面 |
@@ -40,6 +40,7 @@
 
 | 日期 | Commit | 变更 |
 |---|---|---|
+| 2026-12-27 | 本条提交 | 浏览器授权登录（New API 平台，默认 ai.silicogrove.com 可配置）：state 防重放、token-helper://auth 一次性短码兑换会话/Key、登录后余额/累计/切分组/自动填 Key 拉模型；服务端交付物 server/token-helper-auth（授权页+短码签发/兑换+New API 会话对接、Docker/反代部署说明、单测），不改官方源码；密码登录与粘贴 Key 回退保留 |
 | 2026-12-27 | 本条提交 | Grok Build 本地桥正式集成：默认开启（启动/一键配置自动拉起，手动关还原官方）、固定端口 18969、Connect-RPC/h2c 模拟后端（GetMe/AvailableModels/Run 翻译+工具调用）、多策略修补（bundle JS+product.json 校验和、state.vscdb 目标键快照事务、settings、私有推理 TOML、旧版启动参数）、一键逐字还原、未知端点脱敏日志；modernc.org/sqlite 纯 Go 驱动（+约 4.4MB）；界面删实验文案、版本徽标橙色点击更新（入口只在左上角、底部无检查更新）、配置中心与节点默认折叠（API Key 常显）、每工具专属 Key（折叠输入/无则用通用/脱敏标识）、Claude 桌面一键直写 3P profile（删手动导入）、全工具零手动原则入 AGENTS |
 | 2026-12-27 | 本条提交 | CI 打包提速：test 与 build 并行（release 等两者，单测失败不发布）、test 去 GTK/WebKit apt 只跑 ./internal/...、apt 只剩 Linux build 一次（--no-install-recommends 免 update）、setup-go 缓存、Wails CLI/appimagetool actions/cache、Windows 先查预装 NSIS、package.sh wails build 加 -m -nosyncgomod -skipbindings -trimpath -ldflags "-s -w"、前端 npm ci、paths-ignore 文档类 push 不打包（tag 不受影响）、artifact compression-level 0、release 稀疏检出；新版 workflow 待维护者手动粘贴更新（docs/ci-workflow.md 已同步逐字一致） |
 | 2026-12-27 | 本条提交 | 界面按用户参考图改版（深色海军蓝主视觉/蓝紫渐变选中态/配置中心三步/工具卡副标题与状态徽标/重新配置橙色/绿色连通性测试/左下账号卡余额+累计）；填 API Key 防抖自动拉取全部模型（登录取 Key、切换节点/分组同样触发，失败人话提示）；未登录只凭 Key 查余额（GET /api/usage/token/，优先 user_quota 账户余额、否则令牌额度，查不到静默），与登录路径展示统一 |
@@ -66,7 +67,7 @@
 ## 第二期（2026-12-26 已实现，待真机验证）
 
 - Grok Build（原 Cursor）本地桥正式集成（2026-12-27）：默认开启、可手动关、免费/未登录可用；Connect-RPC/h2c 模拟后端 + OpenAI 代理 + 多策略客户端修补 + 一键逐字还原。协议字段为尽力实现，未知端点脱敏日志供真机跟版迭代（见 develop.md 证据等级）。
-- 网页一键唤起：deeplink 解析（拒绝明文 Key 参数）+ 一次性短码换 Key 客户端逻辑；**服务端接口待平台实现**（规格 `docs/服务端对接.md`），协议注册需安装包阶段补（指南有手动方法）。
+- 浏览器授权登录 + 网页一键唤起：state 校验、deeplink 解析（拒绝明文 Key 参数）、一次性短码兑换会话/Key；服务端小服务 `server/token-helper-auth/` 已交付待部署（规格 `docs/服务端对接.md`）。
 - 账号登录自动拿 Key、余额查看（New API 风格接口；验证码/2FA 回退粘贴 Key）。
 - 系统钥匙串存 Key/会话/令牌，失败回退 0600 文件。
 - 节点远程下发默认启用（仓库 `nodes.json`）。
@@ -74,7 +75,7 @@
 
 ## 待办（不阻塞小范围发布）
 
-- 服务端实现短码换取接口 + 控制台「一键配置」按钮；Windows NSIS 安装包已注册 `token-helper://` 协议，macOS Info.plist 声明待补。
+- 平台部署 `server/token-helper-auth/`（同域名反代两条路径）并真机验证浏览器授权全流程；控制台「一键配置」按钮可选。
 - 签名：macOS 配 secrets 启用签名+公证（会员已有）；Windows 购买 Certum 云签名 OV 后填 secrets。
 - Windows/macOS/Linux 真机打包与各客户端实测（`docs/调试指南.md` 清单）。
 - CI 首次运行验证：Actions 手动跑一次，确认 dev 预发布三平台产物齐全（见 `docs/ci-workflow.md` 首次验证）。

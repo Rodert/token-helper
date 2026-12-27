@@ -15,7 +15,7 @@ token-helper is a small desktop app that does this step for you. Pick a server, 
 ## Features
 
 - **One-click setup** for Claude Code, Claude desktop, ChatGPT / Codex, Grok Build (formerly Cursor), WorkBuddy, DeepSeek Harness, Gemini CLI and OpenCode — the app detects what's installed on your machine.
-- **Two ways to bring your key**: paste an API key, or sign in with your platform account to see your balance and pick (or create) a token automatically.
+- **Bring your key your way**: paste an API key, or use browser authorization sign-in — one click opens the platform page, you confirm in the browser, and balance, usage, token groups and your key arrive automatically. Password sign-in remains as a fallback.
 - **Preset servers with speed test**: built-in API endpoints are measured so you can pick the fastest one. Prefer your own provider? Enter any custom base URL — bring your own endpoint.
 - **Model picker**: the app fetches the model list from your endpoint, so you select a real model name instead of typing one from memory.
 - **Safe by default**: before touching anything, your existing configuration is backed up. Only the fields token-helper manages are changed; your other settings and comments stay intact. One click restores everything to how it was.
@@ -54,7 +54,7 @@ Install: run the Windows installer; on macOS open the DMG and drag token-helper 
 
 1. Download and install token-helper (Windows installer / macOS DMG / Linux AppImage), then open it (see [First launch](#first-launch) if your system shows a warning).
 2. Pick a server — run the speed test if you're not sure which one is fastest for you.
-3. Paste your API key, or sign in to your account and pick a token.
+3. Paste your API key, or click browser authorization sign-in and confirm on the platform page.
 4. Choose a model from the list the app fetches for you.
 5. Find your tool in the list and click **One-click setup**.
 6. Restart the tool and start using it. Use the built-in test if you want to confirm the connection first.

@@ -4,6 +4,9 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,19 +16,102 @@ import (
 	"time"
 )
 
-// 网页一键唤起：控制台生成一次性短码，浏览器打开
-// token-helper://configure?code=xxx&node=https://ai.chongplus.plus
-// 应用用短码向平台换取 Key。明文 Key 永不进 deeplink：收到 key 类
-// 参数直接拒绝。服务端规格见 docs/服务端对接.md（待平台实现前
-// 此功能标记为待对接，客户端逻辑已就绪）。
+// 浏览器授权登录与网页一键唤起：
+//   授权：应用打开 {platform}/token-helper/authorize?state=...&app=token-helper，
+//         浏览器在 New API 平台登录确认后跳 token-helper://auth?code=...&state=...
+//   唤起：控制台生成一次性短码，打开 token-helper://configure?code=xxx&node=...
+// 应用校验 state 后用短码向平台换会话/Key。明文 Key 永不进 deeplink：
+// 收到 key 类参数直接拒绝。服务端实现见 server/token-helper-auth/，
+// 规格见 docs/服务端对接.md。
 
-// DefaultPlatformURL 是账号/短码对接的默认平台地址。
-const DefaultPlatformURL = "https://ai.chongplus.plus"
+// DefaultPlatformURL 是账号/浏览器授权的默认平台地址（用户 New API 平台，
+// 界面平台地址可配置覆盖）。
+const DefaultPlatformURL = "https://ai.silicogrove.com"
+
+// DefaultAuthPath 是浏览器授权页默认路径（平台同域名反代到独立小服务）。
+const DefaultAuthPath = "/token-helper/authorize"
+
+// browserAuthTTL 是应用内待授权 state 的有效期。
+const browserAuthTTL = 10 * time.Minute
+
+type pendingBrowserAuth struct {
+	state    string
+	platform string
+	expires  time.Time
+}
+
+// BrowserLoginStart 是发起浏览器授权后返回给界面的信息。
+type BrowserLoginStart struct {
+	URL      string `json:"url"`
+	Platform string `json:"platform"`
+}
+
+// StartBrowserLogin 生成随机 state 并拼出平台授权页 URL。
+// platform 为空用默认平台；authPath 为空用 DefaultAuthPath（可配置）。
+// 平台须 https（本机调试允许 http://127.0.0.1 / localhost）。
+func (e *Engine) StartBrowserLogin(platform, authPath string) (*BrowserLoginStart, error) {
+	platform = NormalizeBase(platform)
+	if platform == "" {
+		platform = DefaultPlatformURL
+	}
+	pu, err := url.Parse(platform)
+	if err != nil || pu.Host == "" || (pu.Scheme != "https" && !(pu.Scheme == "http" && isLoopbackHost(pu.Hostname()))) {
+		return nil, fmt.Errorf("平台地址不合法（须为 https）: %s", platform)
+	}
+	authPath = strings.TrimSpace(authPath)
+	if authPath == "" {
+		authPath = DefaultAuthPath
+	}
+	if !strings.HasPrefix(authPath, "/") || strings.Contains(authPath, "://") {
+		return nil, fmt.Errorf("授权路径不合法（须以 / 开头）: %s", authPath)
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return nil, fmt.Errorf("生成授权随机值失败: %w", err)
+	}
+	state := base64.RawURLEncoding.EncodeToString(raw)
+	e.authMu.Lock()
+	e.pendingAuth = &pendingBrowserAuth{state: state, platform: platform, expires: time.Now().Add(browserAuthTTL)}
+	e.authMu.Unlock()
+	q := url.Values{}
+	q.Set("state", state)
+	q.Set("app", "token-helper")
+	q.Set("version", Version)
+	q.Set("redirect_uri", "token-helper://auth")
+	return &BrowserLoginStart{URL: platform + authPath + "?" + q.Encode(), Platform: platform}, nil
+}
+
+func isLoopbackHost(h string) bool {
+	return h == "localhost" || h == "127.0.0.1" || h == "::1"
+}
+
+// consumePendingAuth 校验并一次性消费待授权 state（auth 动作专用）。
+func (e *Engine) consumePendingAuth(state, node string) (string, error) {
+	e.authMu.Lock()
+	defer e.authMu.Unlock()
+	p := e.pendingAuth
+	e.pendingAuth = nil // 无论成败都消费，防重放/试探
+	if p == nil {
+		return "", fmt.Errorf("没有进行中的浏览器授权，请回到应用重新点「浏览器授权登录」")
+	}
+	if time.Now().After(p.expires) {
+		return "", fmt.Errorf("浏览器授权已超时，请重新点「浏览器授权登录」")
+	}
+	if state == "" || subtle.ConstantTimeCompare([]byte(state), []byte(p.state)) != 1 {
+		return "", fmt.Errorf("授权校验失败（state 不匹配），已拒绝")
+	}
+	if node != "" && NormalizeBase(node) != p.platform {
+		return "", fmt.Errorf("授权平台与发起时不一致，已拒绝")
+	}
+	return p.platform, nil
+}
 
 // DeeplinkRequest 是解析后的唤起参数。
 type DeeplinkRequest struct {
-	Code string `json:"code"`
-	Node string `json:"node,omitempty"` // 可选节点地址（须 https）
+	Action string `json:"action"` // auth=浏览器授权回调，configure=网页一键唤起
+	Code   string `json:"code"`
+	State  string `json:"state,omitempty"` // auth 动作必填，须与发起时一致
+	Node   string `json:"node,omitempty"`  // 可选节点地址（须 https，本机调试允许 http 回环）
 }
 
 // ParseDeeplink 严格解析 token-helper://configure 链接。
@@ -41,7 +127,7 @@ func ParseDeeplink(raw string) (*DeeplinkRequest, error) {
 	if action == "" {
 		action = strings.Trim(u.Path, "/")
 	}
-	if action != "configure" {
+	if action != "configure" && action != "auth" {
 		return nil, fmt.Errorf("不支持的操作: %s", action)
 	}
 	q := u.Query()
@@ -54,10 +140,13 @@ func ParseDeeplink(raw string) (*DeeplinkRequest, error) {
 	if code == "" || len(code) > 256 {
 		return nil, fmt.Errorf("链接缺少有效的一次性短码")
 	}
-	req := &DeeplinkRequest{Code: code}
+	req := &DeeplinkRequest{Action: action, Code: code, State: strings.TrimSpace(q.Get("state"))}
+	if action == "auth" && (req.State == "" || len(req.State) > 256) {
+		return nil, fmt.Errorf("授权链接缺少有效 state，已拒绝")
+	}
 	if node := strings.TrimSpace(q.Get("node")); node != "" {
 		nu, err := url.Parse(node)
-		if err != nil || nu.Scheme != "https" || nu.Host == "" {
+		if err != nil || nu.Host == "" || (nu.Scheme != "https" && !(nu.Scheme == "http" && isLoopbackHost(nu.Hostname()))) {
 			return nil, fmt.Errorf("链接中的节点地址不合法（须为 https）")
 		}
 		req.Node = NormalizeBase(node)
@@ -67,9 +156,19 @@ func ParseDeeplink(raw string) (*DeeplinkRequest, error) {
 
 // ExchangeResult 是短码换取结果。
 type ExchangeResult struct {
-	APIKey  string `json:"apiKey"`
-	BaseURL string `json:"baseUrl"`
-	Model   string `json:"model,omitempty"`
+	APIKey  string       `json:"apiKey"`
+	BaseURL string       `json:"baseUrl"`
+	Model   string       `json:"model,omitempty"`
+	Account *AccountInfo `json:"account,omitempty"` // 浏览器授权登录成功后的账号摘要
+}
+
+// exchangeSession 是短码兑换返回的平台会话（只走 HTTPS 兑换接口，
+// 永不进 deeplink）；应用存入钥匙串后复用账号接口查余额/令牌/分组。
+type exchangeSession struct {
+	UserID   int64             `json:"user_id"`
+	Username string            `json:"username"`
+	Access   string            `json:"access_token,omitempty"`
+	Cookies  map[string]string `json:"cookies,omitempty"`
 }
 
 // ExchangeCode 用一次性短码向平台换 Key：
@@ -77,42 +176,48 @@ type ExchangeResult struct {
 // 期望返回 {"success":true,"data":{"api_key":"sk-...","base_url":"...","model":"..."}}
 // 兼容顶层字段写法。平台未实现该端点时返回可读错误（待对接）。
 func ExchangeCode(ctx context.Context, platformURL string, req *DeeplinkRequest) (*ExchangeResult, error) {
+	res, _, err := exchangeCode(ctx, platformURL, req)
+	return res, err
+}
+
+func exchangeCode(ctx context.Context, platformURL string, req *DeeplinkRequest) (*ExchangeResult, *exchangeSession, error) {
 	platform := NormalizeBase(platformURL)
 	if platform == "" {
 		platform = DefaultPlatformURL
 	}
-	body, _ := json.Marshal(map[string]string{"code": req.Code})
+	body, _ := json.Marshal(map[string]string{"code": req.Code, "state": req.State, "app": "token-helper"})
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		platform+"/api/token-helper/exchange", bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	resp, err := httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("向平台换取配置失败: %s", friendlyNetError(err))
+		return nil, nil, fmt.Errorf("向平台换取配置失败: %s", friendlyNetError(err))
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("平台尚未实现一键唤起接口（待对接），请先手动粘贴 API Key")
+		return nil, nil, fmt.Errorf("平台尚未实现一键唤起接口（待对接），请先手动粘贴 API Key")
 	}
 	var parsed struct {
 		Success *bool  `json:"success"`
 		Message string `json:"message"`
 		Data    *struct {
-			APIKey  string `json:"api_key"`
-			BaseURL string `json:"base_url"`
-			Model   string `json:"model"`
+			APIKey  string           `json:"api_key"`
+			BaseURL string           `json:"base_url"`
+			Model   string           `json:"model"`
+			Session *exchangeSession `json:"session"`
 		} `json:"data"`
 		APIKey  string `json:"api_key"`
 		BaseURL string `json:"base_url"`
 		Model   string `json:"model"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, fmt.Errorf("平台返回格式无法识别（HTTP %d）", resp.StatusCode)
+		return nil, nil, fmt.Errorf("平台返回格式无法识别（HTTP %d）", resp.StatusCode)
 	}
 	res := &ExchangeResult{APIKey: parsed.APIKey, BaseURL: parsed.BaseURL, Model: parsed.Model}
 	if parsed.Data != nil {
@@ -123,7 +228,7 @@ func ExchangeCode(ctx context.Context, platformURL string, req *DeeplinkRequest)
 		if msg == "" {
 			msg = fmt.Sprintf("HTTP %d", resp.StatusCode)
 		}
-		return nil, fmt.Errorf("短码换取失败（可能已过期或已使用）: %s", msg)
+		return nil, nil, fmt.Errorf("短码换取失败（可能已过期或已使用）: %s", msg)
 	}
 	if res.BaseURL == "" {
 		res.BaseURL = req.Node
@@ -132,5 +237,63 @@ func ExchangeCode(ctx context.Context, platformURL string, req *DeeplinkRequest)
 		res.BaseURL = platform
 	}
 	res.BaseURL = NormalizeBase(res.BaseURL)
+	var sess *exchangeSession
+	if parsed.Data != nil {
+		sess = parsed.Data.Session
+	}
+	return res, sess, nil
+}
+
+// HandleDeeplink 处理 deeplink：auth 动作先校验一次性 state 再兑换并
+// 建立账号会话（余额/令牌/分组随后走现有账号接口）；configure 动作
+// 为网页一键唤起（无 state，兼容旧流程）。
+func (e *Engine) HandleDeeplink(ctx context.Context, raw, fallbackPlatform string) (*ExchangeResult, error) {
+	req, err := ParseDeeplink(raw)
+	if err != nil {
+		return nil, err
+	}
+	platform := NormalizeBase(fallbackPlatform)
+	if req.Action == "auth" {
+		p, err := e.consumePendingAuth(req.State, req.Node)
+		if err != nil {
+			return nil, err
+		}
+		platform = p
+	} else if req.Node != "" {
+		platform = req.Node
+	}
+	if platform == "" {
+		platform = DefaultPlatformURL
+	}
+	res, sess, err := exchangeCode(ctx, platform, req)
+	if err != nil {
+		return nil, err
+	}
+	if sess != nil && (sess.UserID > 0 || sess.Access != "" || len(sess.Cookies) > 0) {
+		c := newAccountClient(platform)
+		c.userID = sess.UserID
+		c.access = sess.Access
+		if u, err := url.Parse(platform); err == nil && c.client.Jar != nil {
+			var cookies []*http.Cookie
+			for name, value := range sess.Cookies {
+				cookies = append(cookies, &http.Cookie{Name: name, Value: value, Path: "/"})
+			}
+			c.client.Jar.SetCookies(u, cookies)
+		}
+		info, err := c.self(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("授权兑换成功但读取账号信息失败，请重新登录: %s", err)
+		}
+		if info.Username == "" {
+			info.Username = sess.Username
+		}
+		s, _ := e.LoadSettings()
+		s.PlatformURL = platform
+		s.Username = info.Username
+		s.Session = c.exportSession(info.Username)
+		_ = e.SaveSettings(s)
+		e.account = c
+		res.Account = info
+	}
 	return res, nil
 }
