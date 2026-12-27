@@ -86,3 +86,40 @@ func TestClaudeZhApplyRestore(t *testing.T) {
 		t.Fatalf("locale restored: %v", cfg)
 	}
 }
+
+// 失败必须明确报错并落日志，禁止静默无反应（2026-12-27 真机反馈）。
+func TestClaudeZhFailureSurfaces(t *testing.T) {
+	home := t.TempDir()
+	res := filepath.Join(home, "Claude.app", "Contents", "Resources")
+	i18n := filepath.Join(res, "ion-dist", "i18n")
+	if err := os.MkdirAll(i18n, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	running := true
+	e := &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper"),
+		ClaudeDesktopDir: home, ClaudeZhResourcesDir: res, ClaudeRunningOverride: &running}
+	if _, err := e.ApplyClaudeZh(context.Background()); err == nil || !strings.Contains(err.Error(), "正在运行") {
+		t.Fatalf("running refusal: %v", err)
+	}
+	// 资源下载失败（无缓存）明确报错
+	running = false
+	t.Setenv("TOKEN_HELPER_CLAUDE_ZH_BASE", "http://127.0.0.1:1/resources")
+	if _, err := e.ApplyClaudeZh(context.Background()); err == nil || !strings.Contains(err.Error(), "下载中文翻译资源失败") {
+		t.Fatalf("fetch failure: %v", err)
+	}
+	logData, err := os.ReadFile(filepath.Join(e.AppDir, "logs", "claude-zh.log"))
+	if err != nil || !strings.Contains(string(logData), "apply failed") {
+		t.Fatalf("log missing: %v %s", err, logData)
+	}
+	// 资源目录只读 -> 权限预检明确报错（root 绕过权限位，跳过）
+	if os.Geteuid() == 0 {
+		return
+	}
+	if err := os.Chmod(i18n, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(i18n, 0o755)
+	if _, err := e.ApplyClaudeZh(context.Background()); err == nil || !strings.Contains(err.Error(), "权限") {
+		t.Fatalf("permission preflight: %v", err)
+	}
+}
