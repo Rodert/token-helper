@@ -23,7 +23,7 @@
 | 2026-12-26 | 默认自有 API + 预留第三方 | 预置 `ai.chongplus.plus`（高速节点）、`api.chongplus.plus`（主节点）；可填任意第三方 Base URL + Key，界面提示 Key 发往域名 |
 | 2026-12-26 | 节点远程下发启用 | 默认从本仓库 `nodes.json` 拉取（raw.githubusercontent），改仓库文件即更新节点；可覆盖/关闭，失败回退内置 |
 | 2026-12-27 | 每工具默认模型定版 | Claude Code/桌面端 claude-sonnet-5-5、ChatGPT/Codex gpt-6.2-sol、Gemini CLI gemini-4-neon、DeepSeek Harness deepseek-flash（V4.1 Flash 别名）、其余 gpt-6.2-sol；卡片可改并持久化，拉列表默认选中、不存在回退首个并提示；每批次交付 dev 临时开发包供本地测试 |
-| 2026-12-27 | 浏览器授权登录定版 | 基于用户 New API 平台（默认 https://ai.silicogrove.com，平台/授权路径可配置）：点登录开授权页带 state，网页确认跳 token-helper://auth 一次性短码，校验 state 兑换会话/Key/余额/分组；服务端独立小服务 server/token-helper-auth（不改官方源码、同域名反代、短码哈希一次性限流）待部署验证；密码登录/粘贴 Key/网页唤起回退 |
+| 2026-12-27 | 浏览器授权登录定版 | 基于用户 New API 平台（默认 https://ai.silicogrove.com，平台/授权路径可配置）：点登录开授权页带 state，网页确认跳 token-helper://auth 一次性短码，校验 state 兑换会话/Key/余额/分组；服务端独立小服务 server/token-helper-auth（不改官方源码、同域名反代、短码哈希一次性限流）待部署验证；账号页只留浏览器授权主按钮+平台地址、无用户名/密码入口（2026-12-28 定版，浏览器已有登录态；未登录授权页引导网页登录），粘贴 Key/网页唤起回退 |
 | 2026-12-27 | Grok Build 本地桥默认开启（推翻旧决策） | 用户定版：「配置启动就直接默认把桥开启，用户想关可手动关，不写成实验功能；免费/未登录也要能用」。一张卡一键配置：终端版 ~/.grok/config.toml 保底 + 本地桥 127.0.0.1:18969 默认开启（启动/一键配置自动拉起，开关手动关并还原官方）+ 多策略修补桌面版（bundle JS+校验和、state.vscdb 目标键组合、settings、私有推理 TOML、旧版启动参数）。真机 3.36.4 只改 backend 键被本地拦截零请求，单键不够；拦截绕过组合证据来自公开教程行为，真机验证待日志迭代。恢复原样逐字还原 |
 | 2026-12-27 | 界面改版+二次简化 | 左侧导航（开始/工具/账号/设置）+ 顶部状态条 + 工具卡片网格，深浅色可切换；窗口 1180x780 可缩放/最大化/全屏，宽屏多列自适应（参考 cc-switch/AI-Helper 布局语言，不复制代码）；用户反馈太乱后撤 Grok 独立专区、去概览重复、降信息密度 |
 | 2026-12-26 | Wails v2（Go）+ React/TS | 与 wxbot 同栈；Windows + macOS；简体中文界面 |
@@ -36,6 +36,7 @@
 | 2026-12-27 | 对外英文 | commit message、README、Release 说明等对外文案用英文；内部文档 develop.md/visions.md/AGENTS.md 中文保留。历史中文 commit 不改写，本轮逐文件英文 commit 强更新一版 |
 
 ## 变更记录
+- 2026-12-28 本条提交：账号区简化——只留浏览器授权登录主按钮+平台地址（默认 https://ai.silicogrove.com），去掉用户名/密码输入与密码登录入口（浏览器已有登录态，未登录授权页引导网页登录；后端接口保留不用）；帮助文案与 develop/服务端对接同步。
 - 2026-12-28 本条提交：浏览器授权识别登录态修复（真机：已登录仍显示未登录、confirm 401、请求只有 new_api_has_session=1）——现行 New API 登录态为内存 Bearer + HttpOnly refresh cookie（Path=/api/user/auth），授权页同源 POST /api/user/auth/refresh 换 access token 传 confirm，服务端 Bearer 复核 /api/user/self 并把 access_token 随会话兑换给应用查余额/分组，旧 cookie 方式兼容；部署文档补「更新小服务」照抄命令（服务端变更须在用户服务器重新部署）。
 - 2026-12-28 本条提交：Claude 汉化真机日志修复——白名单正则漏 es-419 数字语言代码致修补未命中（兼容数字/单引号/多处数组，扫描与修补落日志）；macOS 应用管理权限未授予时 probe 直接失败且不弹窗，预检提前到退出 Claude 前、卡片「打开应用管理设置」跳转 Privacy_AppBundles 引导手动开启后重试；校验逐项落日志且错误列明未生效项；ion-dist.asar 布局明确报错不误写目录。
 - 2026-12-27 本条提交：详细版本号完整露出（v0.3.1-dev.<run>+<commit>，左上角不截断，设置/日志页构建信息）；Grok storage 损坏根因修复——state.vscdb 文本键误写 blob 致客户端 startsWith 失败，改保存储类型写回（旧快照还原顺带修复）、自动退出 Cursor→配置→自动重开、每次写入带时间戳历史快照。

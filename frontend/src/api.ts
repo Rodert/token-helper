@@ -11,7 +11,7 @@ export interface NodeInfo { name: string; baseUrl: string; custom: boolean }
 export interface PingResult { baseUrl: string; reachable: boolean; latencyMs: number; status: number; error?: string }
 export interface TestResult { ok: boolean; status: number; ttftMs: number; protocol: string; message: string }
 export interface ApplyResult { tool: string; configPath: string; backupPath?: string; message: string }
-export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; authPath?: string; username?: string; keepBridgeOnClose: boolean; bridgeEnabled?: boolean; toolKeysMasked?: Record<string, string>; toolModels?: Record<string, string>; secretBackend?: string; secretWarning?: string }
+export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; authPath?: string; keepBridgeOnClose: boolean; bridgeEnabled?: boolean; toolKeysMasked?: Record<string, string>; toolModels?: Record<string, string>; secretBackend?: string; secretWarning?: string }
 export interface GrokDesktopStatus { installed: boolean; version: string; strategy: string; patched: boolean; backend: string; lastRequestAt: string; message: string }
 export interface BridgeStatus { running: boolean; port: number; baseUrl: string; upstream: string; model: string; token: string; message: string }
 export interface AccountInfo { userId: number; username: string; quota: number; usedQuota: number; quotaPerUnit: number; balanceUsd: number; balance: number; used: number; currencySymbol: string; displayType: string }
@@ -84,8 +84,6 @@ export const api = {
   bridgeStatus: () => call<BridgeStatus>("GetBridgeStatus", () => ({ running: false, port: 0, baseUrl: "", upstream: "", model: "", token: "", message: "预览模式" })),
   startBrowserLogin: (platform: string, authPath: string) =>
     call<BrowserLoginStart>("StartBrowserLogin", () => { throw new Error("浏览器预览模式无法授权登录"); }, platform, authPath),
-  login: (platform: string, username: string, password: string) =>
-    call<AccountInfo>("Login", () => { throw new Error("浏览器预览模式无法登录"); }, platform, username, password),
   accountSelf: () => call<AccountInfo>("AccountSelf", () => { throw new Error("未登录"); }),
   logout: () => call<void>("Logout", () => undefined),
   listTokens: () => call<TokenInfo[]>("ListTokens", () => []),
