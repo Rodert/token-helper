@@ -41,6 +41,29 @@ const FIXED_BASE = "https://ai.silicogrove.com";
 const OLD_NODE_BASES = ["https://ai.chongplus.plus", "https://api.chongplus.plus"];
 const toolModelOf = (toolModels: Record<string, string>, id: string) =>
   toolModels[id] || DEFAULT_TOOL_MODELS[id] || "gpt-6.2-sol";
+// 默认模型优先级链（2026-12-28 用户定版，与后端 DefaultModelPriority 一致）：
+// 该工具默认最高优先，列表没有则按链序回退其余默认模型（如 Claude 无
+// Sonnet 5.5 选 GPT 6.2 Sol），全没有才回退列表首个并提示。
+const DEFAULT_MODEL_PRIORITY: { id: string; patterns: string[] }[] = [
+  { id: "claude-sonnet-5-5", patterns: ["claude-sonnet-5-5", "sonnet-5.5", "sonnet 5.5"] },
+  { id: "gpt-6.2-sol", patterns: ["gpt-6.2-sol", "gpt 6.2 sol"] },
+  { id: "gemini-4-neon", patterns: ["gemini-4-neon", "gemini 4 neon"] },
+  { id: "deepseek-flash", patterns: ["deepseek-flash", "deepseek-v4.1-flash", "deepseek v4.1 flash"] },
+  { id: "kimi-k3", patterns: ["kimi-k3", "kimi k3"] },
+  { id: "grok-4.7", patterns: ["grok-4.7", "grok 4.7"] },
+  { id: "glm-5.3", patterns: ["glm-5.3", "glm 5.3"] },
+];
+const matchDefaultModel = (id: string, list: string[]) => {
+  const p = DEFAULT_MODEL_PRIORITY.find((x) => x.id === id);
+  return p ? list.find((m) => p.patterns.some((pat) => m.toLowerCase().includes(pat))) : undefined;
+};
+const isDefaultChainModel = (m: string) =>
+  DEFAULT_MODEL_PRIORITY.some((p) => p.patterns.some((pat) => m.toLowerCase().includes(pat)));
+// 按优先级链解析：工具默认优先，其余按链序；返回 undefined 表示全没有。
+const resolveByPriority = (toolDefault: string, list: string[]) =>
+  matchDefaultModel(toolDefault, list) ||
+  DEFAULT_MODEL_PRIORITY.filter((p) => p.id !== toolDefault)
+    .map((p) => matchDefaultModel(p.id, list)).find(Boolean);
 
 function runtimeCall(name: string) {
   const rt = (window as unknown as { runtime?: Record<string, unknown> }).runtime;
@@ -223,13 +246,19 @@ export default function App() {
         const next = { ...prev };
         for (const id of Object.keys(DEFAULT_TOOL_MODELS)) {
           const cur = toolModelOf(prev, id);
-          if (list.includes(cur)) next[id] = cur;
-          else if (list.includes(DEFAULT_TOOL_MODELS[id])) next[id] = DEFAULT_TOOL_MODELS[id];
-          else { next[id] = list[0]; missing.push(`${id} 默认模型 ${DEFAULT_TOOL_MODELS[id]} 不在列表，已回退 ${list[0]}`); }
+          // 用户手动选的非默认模型保留；默认模型按优先级链解析。
+          if (list.includes(cur) && !isDefaultChainModel(cur)) { next[id] = cur; continue; }
+          const resolved = resolveByPriority(DEFAULT_TOOL_MODELS[id], list);
+          if (resolved) {
+            next[id] = resolved;
+            if (!matchDefaultModel(DEFAULT_TOOL_MODELS[id], list))
+              missing.push(`${id} 默认模型 ${DEFAULT_TOOL_MODELS[id]} 不在列表，已按优先级选 ${resolved}`);
+          } else { next[id] = list[0]; missing.push(`${id} 默认模型均不在列表，已回退 ${list[0]}`); }
         }
         return next;
       });
-      setModel((m) => (list.includes(m) ? m : (list.includes("gpt-6.2-sol") ? "gpt-6.2-sol" : list[0])));
+      setModel((m) => (list.includes(m) && !isDefaultChainModel(m)
+        ? m : (resolveByPriority("gpt-6.2-sol", list) || list[0])));
     }
     setModelsHint(list.length > 0
       ? `已自动拉取 ${list.length} 个模型，各工具已按默认模型选中${missing.length ? "；" + missing.join("；") : ""}`

@@ -23,7 +23,7 @@
 | 2026-12-28 | 许可证放开为 MIT（推翻 PolyForm Noncommercial） | 用户定版「开源兼容性直接改到最开放，后面要给大家用」；LICENSE 全文、README 徽标与 License 段、AGENTS/develop 同步，非商业/商用须授权说法全部删除 |
 | 2026-12-26 | 默认自有 API + 预留第三方 | 预置 `ai.chongplus.plus`（高速节点）、`api.chongplus.plus`（主节点）；可填任意第三方 Base URL + Key，界面提示 Key 发往域名 |
 | 2026-12-26 | 节点远程下发启用 | 默认从本仓库 `nodes.json` 拉取（raw.githubusercontent），改仓库文件即更新节点；可覆盖/关闭，失败回退内置 |
-| 2026-12-27 | 每工具默认模型定版 | Claude Code/桌面端 claude-sonnet-5-5、ChatGPT/Codex gpt-6.2-sol、Gemini CLI gemini-4-neon、DeepSeek Harness deepseek-flash（V4.1 Flash 别名）、其余 gpt-6.2-sol；卡片可改并持久化，拉列表默认选中、不存在回退首个并提示；每批次交付 dev 临时开发包供本地测试 |
+| 2026-12-28 | 默认模型优先级链（推翻不存在回退首个） | 用户定版：昨天那波默认模型最高优先级。每工具先选自家默认（Claude Sonnet 5.5/Codex GPT 6.2 Sol/Gemini 4 Neon/DeepSeek V4.1 Flash），列表没有按链序回退其余默认（Sonnet 5.5→GPT 6.2 Sol→Gemini 4 Neon→DeepSeek Flash→Kimi K3→Grok 4.7→GLM-5.3，如 Claude 无 Sonnet 选 GPT 6.2），全没有才回退首个并提示；手动选的非默认模型保留；前后端同序、模糊匹配变体 |
 | 2026-12-27 | 浏览器授权登录定版 | 基于用户 New API 平台（默认 https://ai.silicogrove.com，平台/授权路径可配置）：点登录开授权页带 state，网页确认跳 token-helper://auth 一次性短码，校验 state 兑换会话/Key/余额/分组；服务端独立小服务 server/token-helper-auth（不改官方源码、同域名反代、短码哈希一次性限流）待部署验证；账号页只留浏览器授权主按钮+平台地址、无用户名/密码入口（2026-12-28 定版，浏览器已有登录态；未登录授权页引导网页登录），粘贴 Key/网页唤起回退 |
 | 2026-12-27 | Grok Build 本地桥默认开启（推翻旧决策） | 用户定版：「配置启动就直接默认把桥开启，用户想关可手动关，不写成实验功能；免费/未登录也要能用」。一张卡一键配置：终端版 ~/.grok/config.toml 保底 + 本地桥 127.0.0.1:18969 默认开启（启动/一键配置自动拉起，开关手动关并还原官方）+ 多策略修补桌面版（bundle JS+校验和、state.vscdb 目标键组合、settings、私有推理 TOML、旧版启动参数）。真机 3.36.4 只改 backend 键被本地拦截零请求，单键不够；拦截绕过组合证据来自公开教程行为，真机验证待日志迭代。恢复原样逐字还原 |
 | 2026-12-27 | 界面改版+二次简化 | 左侧导航（开始/工具/账号/设置）+ 顶部状态条 + 工具卡片网格，深浅色可切换；窗口 1180x780 可缩放/最大化/全屏，宽屏多列自适应（参考 cc-switch/AI-Helper 布局语言，不复制代码）；用户反馈太乱后撤 Grok 独立专区、去概览重复、降信息密度 |
@@ -37,6 +37,7 @@
 | 2026-12-27 | 对外英文 | commit message、README、Release 说明等对外文案用英文；内部文档 develop.md/visions.md/AGENTS.md 中文保留。历史中文 commit 不改写，本轮逐文件英文 commit 强更新一版 |
 
 ## 变更记录
+- 2026-12-28 本条提交：默认模型优先级链（用户定版）——每工具默认最高优先，列表没有按链序回退其余默认模型（Claude 无 Sonnet 5.5 选 GPT 6.2 Sol），全没有才回退首个并提示；后端 ResolveModelInList 与前端拉模型选择同序实现、单测覆盖链序/手动保留/模糊变体。
 - 2026-12-28 本条提交：选分组自动建 Key + 接入点固定（用户定版）——授权登录后每卡选平台分组自动创建/复用该工具专属令牌 Key（名 token-helper-<工具>、换组切换不重复创建、分组/令牌 ID 持久化），不用用户填 Key；手动配置统一移设置页「配置中心」（第三方接入地址/通用 Key/默认模型测试/每工具专属 Key）；接入点固定 https://ai.silicogrove.com、接入页不展示节点选择（旧 chongplus 节点存值失效、远程 nodes 下发默认关）；未登录粘贴 Key 保留。
 - 2026-12-28 本条提交：汉化混合兜底（对比 javaht 白名单式与 good9527 合并 en-US 式后采用两者结合）：中文同时合并进 en-US.json/dynamic，白名单未命中不判失败、界面仍中文，还原逐字恢复原 en-US。
 - 2026-12-28 本条提交：账号区简化——只留浏览器授权登录主按钮+平台地址（默认 https://ai.silicogrove.com），去掉用户名/密码输入与密码登录入口（浏览器已有登录态，未登录授权页引导网页登录；后端接口保留不用）；帮助文案与 develop/服务端对接同步。

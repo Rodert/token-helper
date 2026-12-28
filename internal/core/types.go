@@ -29,7 +29,10 @@ const (
 // Claude Code/桌面端 Sonnet 5.5、ChatGPT/Codex GPT 6.2 Sol、
 // Gemini CLI Gemini 4 Neon、DeepSeek Harness DeepSeek V4.1 Flash
 // （官方别名 deepseek-flash）；其余工具默认 GPT 6.2 Sol。
-// 用户可在卡片里改，拉模型列表后默认模型不存在则回退列表首个并提示。
+// 用户可在卡片里改；拉模型列表后按 DefaultModelPriority 优先级链选择
+// （2026-12-28 用户定版）：该工具默认最高优先，列表没有则按其余默认
+// 模型顺序回退（如 Claude 无 Sonnet 5.5 选 GPT 6.2 Sol），全没有才
+// 回退列表首个并提示。
 var DefaultToolModels = map[ToolID]string{
 	ToolClaude: "claude-sonnet-5-5", ToolClaudeDesktop: "claude-sonnet-5-5",
 	ToolCodex: "gpt-6.2-sol", ToolGemini: "gemini-4-neon",
@@ -45,24 +48,89 @@ func DefaultModelFor(tool ToolID) string {
 	return "gpt-6.2-sol"
 }
 
-// ResolveModelInList 在模型列表里选模型：用户已选且存在则保留，
-// 否则工具默认模型存在则选默认，都不存在回退列表首个（fellBack=true 需提示）。
+// DefaultModelPriority 默认模型优先级链（2026-12-28 用户定版）：
+// 昨天定版的那波默认模型是最高优先级。每工具选择时先找该工具默认，
+// 没有再按本链顺序找其余默认模型，全没有才回退列表首个。
+// 顺序：Sonnet 5.5 → GPT 6.2 Sol → Gemini 4 Neon → DeepSeek V4.1 Flash
+// → Kimi K3 → Grok 4.7 → GLM-5.3。ID 模糊匹配带前缀/后缀变体。
+var DefaultModelPriority = []struct {
+	ID       string
+	Patterns []string
+}{
+	{"claude-sonnet-5-5", []string{"claude-sonnet-5-5", "sonnet-5.5", "sonnet 5.5"}},
+	{"gpt-6.2-sol", []string{"gpt-6.2-sol", "gpt 6.2 sol"}},
+	{"gemini-4-neon", []string{"gemini-4-neon", "gemini 4 neon"}},
+	{"deepseek-flash", []string{"deepseek-flash", "deepseek-v4.1-flash", "deepseek v4.1 flash"}},
+	{"kimi-k3", []string{"kimi-k3", "kimi k3"}},
+	{"grok-4.7", []string{"grok-4.7", "grok 4.7"}},
+	{"glm-5.3", []string{"glm-5.3", "glm 5.3"}},
+}
+
+// matchDefaultModel 在列表里模糊匹配某个默认模型 ID，找不到返回空。
+func matchDefaultModel(id string, list []string) string {
+	for _, p := range DefaultModelPriority {
+		if p.ID != id {
+			continue
+		}
+		for _, m := range list {
+			lm := strings.ToLower(m)
+			for _, pat := range p.Patterns {
+				if strings.Contains(lm, pat) {
+					return m
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// isDefaultChainModel 判断模型是否属于默认优先级链（模糊匹配）。
+func isDefaultChainModel(m string) bool {
+	lm := strings.ToLower(m)
+	for _, p := range DefaultModelPriority {
+		for _, pat := range p.Patterns {
+			if strings.Contains(lm, pat) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ResolveModelInList 在模型列表里按优先级链选模型（2026-12-28 定版）：
+// 用户手动选的非默认模型存在则保留；否则该工具默认最高优先，列表
+// 没有则按 DefaultModelPriority 顺序回退其余默认模型（如 Claude 无
+// Sonnet 5.5 选 GPT 6.2 Sol）；全没有回退列表首个（fellBack=true 需提示）。
 func ResolveModelInList(tool ToolID, current string, list []string) (string, bool) {
-	for _, m := range list {
-		if m == current && current != "" {
-			return current, false
-		}
-	}
 	d := DefaultModelFor(tool)
-	for _, m := range list {
-		if m == d {
-			return d, false
+	if len(list) == 0 {
+		return d, false
+	}
+	// 优先级链解析结果：工具默认优先，其余按链序。
+	resolved := matchDefaultModel(d, list)
+	if resolved == "" {
+		for _, p := range DefaultModelPriority {
+			if p.ID == d {
+				continue
+			}
+			if resolved = matchDefaultModel(p.ID, list); resolved != "" {
+				break
+			}
 		}
 	}
-	if len(list) > 0 {
-		return list[0], true
+	// 用户手动选择（非默认链模型）且存在则保留，不被优先级链覆盖；
+	// 当前值是默认链模型时以链解析为准（更高优先出现即升级）。
+	if current != "" && !isDefaultChainModel(current) {
+		for _, m := range list {
+			if m == current {
+				return current, false
+			}
+		}
 	}
-	return d, false
+	if resolved != "" {
+		return resolved, false
+	}
+	return list[0], true
 }
 
 // PreferredFamilyModels 模型家族默认（2026-12-27 用户定版）：
