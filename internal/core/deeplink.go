@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -38,6 +39,14 @@ type pendingBrowserAuth struct {
 	state    string
 	platform string
 	expires  time.Time
+	server   *http.Server
+}
+
+// BrowserLoginStatus 是本地回调轮询结果（界面等待授权时每秒查询）。
+type BrowserLoginStatus struct {
+	Done   bool            `json:"done"`
+	Result *ExchangeResult `json:"result,omitempty"`
+	Error  string          `json:"error,omitempty"`
 }
 
 // BrowserLoginStart 是发起浏览器授权后返回给界面的信息。
@@ -70,15 +79,84 @@ func (e *Engine) StartBrowserLogin(platform, authPath string) (*BrowserLoginStar
 		return nil, fmt.Errorf("生成授权随机值失败: %w", err)
 	}
 	state := base64.RawURLEncoding.EncodeToString(raw)
+	// 可靠回跳：本地回环回调监听为主通道。macOS 未签名应用的
+	// token-helper:// 协议唤起不可靠（真机授权成功但应用收不到），
+	// 授权页改跳 http://127.0.0.1:<随机端口>/auth?code&state，
+	// 应用在此完成兑换；deeplink 保留兼容。监听失败回退 deeplink。
+	redirectURI := "token-helper://auth"
+	pending := &pendingBrowserAuth{state: state, platform: platform, expires: time.Now().Add(browserAuthTTL)}
+	if ln, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/auth", e.browserAuthCallback)
+		pending.server = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+		redirectURI = fmt.Sprintf("http://127.0.0.1:%d/auth", ln.Addr().(*net.TCPAddr).Port)
+		go func() { _ = pending.server.Serve(ln) }()
+		go func() {
+			time.Sleep(browserAuthTTL)
+			_ = pending.server.Close()
+		}()
+	}
 	e.authMu.Lock()
-	e.pendingAuth = &pendingBrowserAuth{state: state, platform: platform, expires: time.Now().Add(browserAuthTTL)}
+	if e.pendingAuth != nil && e.pendingAuth.server != nil {
+		_ = e.pendingAuth.server.Close()
+	}
+	e.pendingAuth = pending
+	e.authResult, e.authErr = nil, ""
 	e.authMu.Unlock()
 	q := url.Values{}
 	q.Set("state", state)
 	q.Set("app", "token-helper")
 	q.Set("version", Version)
-	q.Set("redirect_uri", "token-helper://auth")
+	q.Set("redirect_uri", redirectURI)
 	return &BrowserLoginStart{URL: platform + authPath + "?" + q.Encode(), Platform: platform}, nil
+}
+
+// browserAuthCallback 处理授权页跳回的本地回环回调：校验 state、
+// 一次性短码兑换，结果存入 Engine 供界面轮询。明文 Key 不进链接。
+func (e *Engine) browserAuthCallback(w http.ResponseWriter, r *http.Request) {
+	e.authMu.Lock()
+	var srv *http.Server
+	if e.pendingAuth != nil {
+		srv = e.pendingAuth.server
+	}
+	e.authMu.Unlock()
+	q := r.URL.Query()
+	raw := "token-helper://auth?code=" + url.QueryEscape(q.Get("code")) + "&state=" + url.QueryEscape(q.Get("state"))
+	res, err := e.HandleDeeplink(r.Context(), raw, "")
+	e.authMu.Lock()
+	if err != nil {
+		e.authErr = err.Error()
+	} else {
+		e.authResult = res
+	}
+	e.authMu.Unlock()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, "<!doctype html><meta charset=utf-8><title>token-helper</title><p>授权失败，请回到 token-helper 重试。</p>")
+	} else {
+		fmt.Fprint(w, "<!doctype html><meta charset=utf-8><title>token-helper</title><p>授权成功，已回到 token-helper，可以关闭本页。</p>")
+	}
+	if srv != nil {
+		go func() { time.Sleep(200 * time.Millisecond); _ = srv.Close() }()
+	}
+}
+
+// PollBrowserLogin 返回本地回调兑换结果（done 后一次性消费）。
+func (e *Engine) PollBrowserLogin() BrowserLoginStatus {
+	e.authMu.Lock()
+	defer e.authMu.Unlock()
+	if e.authResult != nil {
+		res := e.authResult
+		e.authResult = nil
+		return BrowserLoginStatus{Done: true, Result: res}
+	}
+	if e.authErr != "" {
+		msg := e.authErr
+		e.authErr = ""
+		return BrowserLoginStatus{Done: true, Error: msg}
+	}
+	return BrowserLoginStatus{}
 }
 
 func isLoopbackHost(h string) bool {

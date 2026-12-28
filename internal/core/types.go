@@ -189,6 +189,8 @@ type Engine struct {
 	account               *AccountClient
 	authMu                sync.Mutex
 	pendingAuth           *pendingBrowserAuth
+	authResult            *ExchangeResult
+	authErr               string
 }
 
 // NewEngine 按真实用户主目录构造 Engine。

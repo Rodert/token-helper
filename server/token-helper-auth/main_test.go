@@ -217,3 +217,16 @@ func TestConfirmWithBearerOnly(t *testing.T) {
 		t.Fatalf("会话应带 access_token 供应用查余额/分组: %v", sess)
 	}
 }
+
+func TestValidRedirectURI(t *testing.T) {
+	for _, ok := range []string{"token-helper://auth", "http://127.0.0.1:49152/auth", "http://localhost:8080/auth"} {
+		if !validRedirectURI(ok) {
+			t.Errorf("应允许 %s", ok)
+		}
+	}
+	for _, bad := range []string{"https://evil.example/auth", "http://127.0.0.1:8080/other", "http://127.0.0.1/auth", "http://127.0.0.1:8080/auth?x=1", "token-helper://configure"} {
+		if validRedirectURI(bad) {
+			t.Errorf("应拒绝 %s", bad)
+		}
+	}
+}

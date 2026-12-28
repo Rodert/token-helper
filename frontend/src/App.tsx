@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LOGO_DATA_URI } from "./logo";
 import { ToolLogoIcon } from "./icons";
-import { api, AccountInfo, BridgeStatus, ClaudeZhStatus, GrokDesktopStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo, BackupVersion, BuildInfo } from "./api";
+import { api, AccountInfo, BridgeStatus, ClaudeZhStatus, GrokDesktopStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo, ExchangeResult, BackupVersion, BuildInfo } from "./api";
 
 interface LogLine { time: string; text: string; ok: boolean }
 
@@ -338,6 +338,32 @@ export default function App() {
     const start = await api.startBrowserLogin(platform.trim(), authPath.trim());
     setAuthWaiting(true);
     log(`已打开浏览器授权页（${start.platform}），在网页登录确认后会自动跳回应用完成登录`);
+    // 本地回环回调为主通道：轮询兑换结果（deeplink 事件保留兼容）。
+    for (let i = 0; i < 600; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const st = await api.pollBrowserLogin().catch(() => ({ done: false } as { done: boolean; result?: ExchangeResult; error?: string }));
+      if (!st.done) continue;
+      setAuthWaiting(false);
+      if (st.error || !st.result) { log(`授权登录失败：${st.error || "未知错误"}`, false); return; }
+      const r = st.result;
+      setApiKey(r.apiKey);
+      if (r.model) setModel(r.model);
+      if (r.baseUrl && nodes.some((n) => n.baseUrl === r.baseUrl)) { setUseCustom(false); setBaseUrl(r.baseUrl); }
+      if (r.account) {
+        setAccount(r.account);
+        const [ts, gs] = await Promise.all([
+          api.listTokens().catch(() => [] as TokenInfo[]),
+          api.listGroups().catch(() => [] as GroupInfo[]),
+        ]);
+        setTokens(ts); setGroups(gs);
+        const sym = r.account.currencySymbol || "$";
+        log(`浏览器授权登录成功：${r.account.username}，余额 ${sym}${r.account.balance.toFixed(2)}，累计已用 ${sym}${r.account.used.toFixed(2)}，已自动填入 Key`);
+      }
+      goPage("start");
+      return;
+    }
+    setAuthWaiting(false);
+    log("浏览器授权等待超时，请重新点「浏览器授权登录」", false);
   });
 
 

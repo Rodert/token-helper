@@ -13,6 +13,7 @@
 
 | 日期 | 决策 | 说明 |
 |---|---|---|
+| 2026-12-28 | 本条提交 | 授权回跳改本地回环回调为主通道：真机授权成功但 macOS 未签名 deeplink 未被应用接收；应用监听 127.0.0.1 随机端口 /auth，授权页跳回环地址带短码+state，校验兑换后界面轮询，deeplink 兼容保留；服务端 redirect_uri 白名单（deeplink/回环），服务器小服务需重新部署 |
 | 2026-12-27 | 本条提交 | 品牌 logo 定版（维护者上传 3 张同设计图至 docs/）：扁平透明版 `Code_Generated_Image (1).png` 为主 logo——应用图标（package.sh 内嵌 512px base64，DMG/NSIS/AppImage 自动生效）、界面左上角、README 顶部、favicon；带阴影版 `Code_Generated_Image.png` 留作展示/社交图；JPG 版留作不支持透明的场景。推送通道不支持二进制改名，三图暂保留原文件名，规范名映射 logo.png/logo-shadow.png/logo.jpg 待维护者网页端改名后同步引用 |
 | 2026-12-27 | 本条提交 | 产品原则定版入 AGENTS：所有工具一键配置零手动（用户不会改才有此工具）、差异内部消化/双名兼容、桥默认开启非实验、版本徽标、配置中心折叠、专属 Key——逐条核对实现一致 |
 | 2026-12-27 | 本条提交 | 工具卡官方 logo（simple-icons CC0：Claude Code/Claude 桌面端/Cursor/DeepSeek/Gemini/OpenCode；@lobehub/icons MIT：OpenAI；WorkBuddy 无可再分发图标源用品牌绿字母标兜底，内嵌 SVG 离线可用）；账号入口移侧边栏左下角（登录后头像/用户名+余额）；右上角帮助问号面板（步骤/FAQ/调试指南）；左上角应用名跟版本号，版本升 0.3.0（core.Version 单一来源，wails.json 同步）；深浅模式截图核查 |

@@ -64,7 +64,7 @@ func TestBrowserLoginFlow(t *testing.T) {
 	}
 	u, _ := url.Parse(start.URL)
 	if u.Path != DefaultAuthPath || u.Query().Get("app") != "token-helper" ||
-		u.Query().Get("redirect_uri") != "token-helper://auth" {
+		!strings.HasPrefix(u.Query().Get("redirect_uri"), "http://127.0.0.1:") {
 		t.Fatalf("授权 URL 不对: %s", start.URL)
 	}
 	state := u.Query().Get("state")
@@ -160,14 +160,43 @@ func TestStartBrowserLoginValidation(t *testing.T) {
 
 func TestMigratePlatformURL(t *testing.T) {
 	for in, want := range map[string]string{
-		"":                              DefaultPlatformURL,
-		"https://ai.chongplus.plus":     DefaultPlatformURL,
-		"https://api.chongplus.plus/":   DefaultPlatformURL,
-		"https://ai.silicogrove.com":    "https://ai.silicogrove.com",
-		"https://example.com/custom/":   "https://example.com/custom",
+		"":                            DefaultPlatformURL,
+		"https://ai.chongplus.plus":   DefaultPlatformURL,
+		"https://api.chongplus.plus/": DefaultPlatformURL,
+		"https://ai.silicogrove.com":  "https://ai.silicogrove.com",
+		"https://example.com/custom/": "https://example.com/custom",
 	} {
 		if got := MigratePlatformURL(in); got != want {
 			t.Errorf("MigratePlatformURL(%q)=%q want %q", in, got, want)
 		}
+	}
+}
+
+// 本地回环回调：授权页跳 127.0.0.1 随机端口，应用兑换后轮询拿到结果。
+func TestBrowserLoginLoopbackCallback(t *testing.T) {
+	srv := mockAuthPlatform(t)
+	defer srv.Close()
+	e := authTestEngine(t)
+	start, err := e.StartBrowserLogin(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(start.URL)
+	redirect := u.Query().Get("redirect_uri")
+	state := u.Query().Get("state")
+	resp, err := http.Get(redirect + "?code=good-code&state=" + state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("回调应 200，得 %d", resp.StatusCode)
+	}
+	st := e.PollBrowserLogin()
+	if !st.Done || st.Result == nil || st.Result.APIKey != "sk-auth-key" || st.Result.Account == nil {
+		t.Fatalf("轮询应拿到兑换结果: %+v", st)
+	}
+	if e.PollBrowserLogin().Done {
+		t.Fatal("结果应一次性消费")
 	}
 }

@@ -21,6 +21,7 @@ export interface UpdateInfo { current: string; latest: string; hasUpdate: boolea
 export interface TokenUsageInfo { name: string; balance: number; used: number; unlimited: boolean; accountScope: boolean; currencySymbol: string; displayType: string; quotaPerUnit: number }
 export interface ExchangeResult { apiKey: string; baseUrl: string; model?: string; account?: AccountInfo }
 export interface BrowserLoginStart { url: string; platform: string }
+export interface BrowserLoginStatus { done: boolean; result?: ExchangeResult; error?: string }
 export interface ClaudeZhStatus { installed: boolean; applied: boolean; running: boolean; needsAppManagement: boolean; message: string }
 export interface BackupVersion { id: string; tool: string; operation: string; createdAt: string; files: string[] }
 
@@ -84,6 +85,8 @@ export const api = {
   bridgeStatus: () => call<BridgeStatus>("GetBridgeStatus", () => ({ running: false, port: 0, baseUrl: "", upstream: "", model: "", token: "", message: "预览模式" })),
   startBrowserLogin: (platform: string, authPath: string) =>
     call<BrowserLoginStart>("StartBrowserLogin", () => { throw new Error("浏览器预览模式无法授权登录"); }, platform, authPath),
+  pollBrowserLogin: () =>
+    call<BrowserLoginStatus>("PollBrowserLogin", () => ({ done: false })),
   accountSelf: () => call<AccountInfo>("AccountSelf", () => { throw new Error("未登录"); }),
   logout: () => call<void>("Logout", () => undefined),
   listTokens: () => call<TokenInfo[]>("ListTokens", () => []),

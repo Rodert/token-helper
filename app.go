@@ -243,6 +243,9 @@ func (a *App) StartBrowserLogin(platform, authPath string) (*core.BrowserLoginSt
 	return start, nil
 }
 
+// PollBrowserLogin 轮询本地回环回调的授权兑换结果。
+func (a *App) PollBrowserLogin() core.BrowserLoginStatus { return a.engine.PollBrowserLogin() }
+
 // Login 账号密码登录（New API 风格，回退方式），成功后会话存钥匙串。
 func (a *App) Login(platform, username, password string) (*core.AccountInfo, error) {
 	return a.engine.Login(a.ctx, platform, username, password)

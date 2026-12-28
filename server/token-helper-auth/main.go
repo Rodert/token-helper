@@ -415,14 +415,18 @@ func validState(state string) bool {
 func (s *server) authorizePage(w http.ResponseWriter, r *http.Request) {
 	state := r.URL.Query().Get("state")
 	app := r.URL.Query().Get("app")
-	if app != "token-helper" || !validState(state) {
+	redirectURI := r.URL.Query().Get("redirect_uri")
+	if redirectURI == "" {
+		redirectURI = "token-helper://auth"
+	}
+	if app != "token-helper" || !validState(state) || !validRedirectURI(redirectURI) {
 		http.Error(w, "授权链接不合法，请回到 token-helper 重新发起登录。", http.StatusBadRequest)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	fmt.Fprintf(w, authorizeHTML, html.EscapeString(state), html.EscapeString(s.cfg.loginPath))
+	fmt.Fprintf(w, authorizeHTML, html.EscapeString(state), html.EscapeString(s.cfg.loginPath), html.EscapeString(redirectURI))
 }
 
 const authorizeHTML = `<!doctype html>
@@ -440,7 +444,7 @@ button:disabled{opacity:.5}.hint{color:#94a3b8;font-size:14px;line-height:1.6}a{
 <p class="hint">授权后应用将自动获取你的 API Key、余额与分组。<br>明文 Key 不会出现在跳转链接中。</p>
 </div>
 <script>
-const state = %q, loginPath = %q;
+const state = %q, loginPath = %q, redirectURI = %q;
 const msg = document.getElementById('msg'), go = document.getElementById('go');
 function legacyUserId(){ try { const u = JSON.parse(localStorage.getItem('user') || '{}'); return u.id || 0; } catch(e){ return 0; } }
 // Current New API: access token lives in page memory only; the refresh
@@ -461,7 +465,7 @@ async function confirm(){
   const access_token = await refreshToken();
   const res = await fetch('/token-helper/authorize/confirm', {method:'POST', credentials:'same-origin',
     headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({state, app:'token-helper', user_id:legacyUserId(), access_token})});
+    body: JSON.stringify({state, app:'token-helper', user_id:legacyUserId(), access_token, redirect_uri:redirectURI})});
   const data = await res.json().catch(()=>({}));
   if (res.ok && data.redirect) { msg.textContent = '授权成功，正在回到 token-helper…'; location.href = data.redirect; return; }
   if (res.status === 401) {
@@ -484,6 +488,21 @@ type confirmRequest struct {
 	App         string `json:"app"`
 	UserID      int64  `json:"user_id"`
 	AccessToken string `json:"access_token"`
+	RedirectURI string `json:"redirect_uri"`
+}
+
+// validRedirectURI 只允许应用 deeplink 或本机回环回调（随机端口 /auth），
+// 防授权短码被跳到任意外部地址。明文 Key 永不进跳转链接。
+func validRedirectURI(raw string) bool {
+	if raw == "token-helper://auth" {
+		return true
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.Path != "/auth" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	host := u.Hostname()
+	return (host == "127.0.0.1" || host == "localhost" || host == "::1") && u.Port() != ""
 }
 
 func (s *server) confirm(w http.ResponseWriter, r *http.Request) {
@@ -493,7 +512,8 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request) {
 	}
 	var in confirmRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil ||
-		in.App != "token-helper" || !validState(in.State) {
+		in.App != "token-helper" || !validState(in.State) ||
+		(in.RedirectURI != "" && !validRedirectURI(in.RedirectURI)) {
 		fail(w, http.StatusBadRequest, "授权请求不合法")
 		return
 	}
@@ -529,7 +549,11 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "生成授权短码失败")
 		return
 	}
-	redirect := "token-helper://auth?code=" + url.QueryEscape(code) + "&state=" + url.QueryEscape(in.State)
+	base := in.RedirectURI
+	if base == "" {
+		base = "token-helper://auth"
+	}
+	redirect := base + "?code=" + url.QueryEscape(code) + "&state=" + url.QueryEscape(in.State)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "redirect": redirect})
 }
 
