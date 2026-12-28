@@ -36,6 +36,7 @@
 | 2026-12-27 | 对外英文 | commit message、README、Release 说明等对外文案用英文；内部文档 develop.md/visions.md/AGENTS.md 中文保留。历史中文 commit 不改写，本轮逐文件英文 commit 强更新一版 |
 
 ## 变更记录
+- 2026-12-28 本条提交：汉化混合兜底（对比 javaht 白名单式与 good9527 合并 en-US 式后采用两者结合）：中文同时合并进 en-US.json/dynamic，白名单未命中不判失败、界面仍中文，还原逐字恢复原 en-US。
 - 2026-12-28 本条提交：账号区简化——只留浏览器授权登录主按钮+平台地址（默认 https://ai.silicogrove.com），去掉用户名/密码输入与密码登录入口（浏览器已有登录态，未登录授权页引导网页登录；后端接口保留不用）；帮助文案与 develop/服务端对接同步。
 - 2026-12-28 本条提交：浏览器授权识别登录态修复（真机：已登录仍显示未登录、confirm 401、请求只有 new_api_has_session=1）——现行 New API 登录态为内存 Bearer + HttpOnly refresh cookie（Path=/api/user/auth），授权页同源 POST /api/user/auth/refresh 换 access token 传 confirm，服务端 Bearer 复核 /api/user/self 并把 access_token 随会话兑换给应用查余额/分组，旧 cookie 方式兼容；部署文档补「更新小服务」照抄命令（服务端变更须在用户服务器重新部署）。
 - 2026-12-28 本条提交：Claude 汉化真机日志修复——白名单正则漏 es-419 数字语言代码致修补未命中（兼容数字/单引号/多处数组，扫描与修补落日志）；macOS 应用管理权限未授予时 probe 直接失败且不弹窗，预检提前到退出 Claude 前、卡片「打开应用管理设置」跳转 Privacy_AppBundles 引导手动开启后重试；校验逐项落日志且错误列明未生效项；ion-dist.asar 布局明确报错不误写目录。

@@ -135,18 +135,34 @@ func (e *Engine) ClaudeZhStatus() ClaudeZhStatus {
 		locale, _ = m["locale"].(string)
 	}
 	whitelisted := e.claudeZhWhitelisted(res)
-	st.Applied = zhErr == nil && locale == "zh-CN" && whitelisted
+	enMerged := claudeZhEnMerged(res)
+	st.Applied = (zhErr == nil && locale == "zh-CN" && whitelisted) || enMerged
 	switch {
 	case st.Applied:
 		st.Message = "已汉化（中文资源+语言白名单+中文语言均已确认）。Claude 升级后若变回英文，重新点一键汉化即可"
 	case zhErr == nil && locale == "zh-CN" && !whitelisted:
-		st.Message = "中文资源已写入但未生效：前端语言白名单还没有中文，Claude 仍显示英文。点「重新汉化」自动补齐（会自动退出并重开 Claude）"
+		st.Message = "中文资源已写入但白名单未生效，点「重新汉化」自动补齐并把中文合并进 en-US 兜底（会自动退出并重开 Claude）"
 	case zhErr == nil:
 		st.Message = "中文资源已写入但语言未切换为中文，点「重新汉化」自动完成"
 	default:
 		st.Message = "未汉化。点一键汉化自动完成（自动退出并重开 Claude）"
 	}
 	return st
+}
+
+// claudeZhEnMerged en-US.json 是否已合并中文（good9527 式兜底：白名单/
+// locale 任一失效时界面仍显示中文）。抽样检测汉字即可。
+func claudeZhEnMerged(res string) bool {
+	data, err := os.ReadFile(filepath.Join(res, "ion-dist", "i18n", "en-US.json"))
+	if err != nil {
+		return false
+	}
+	for _, r := range string(data) {
+		if r >= '\u4e00' && r <= '\u9fff' {
+			return true
+		}
+	}
+	return false
 }
 
 // claudeZhLayout 前端布局：dir=ion-dist 目录（轻量补丁可写）；
@@ -451,6 +467,7 @@ func (e *Engine) claudeZhVerify(res string) []string {
 	}
 	check("config locale=zh-CN（实际 "+locale+"）", locale == "zh-CN")
 	check("前端语言白名单含 zh-CN", e.claudeZhWhitelisted(res))
+	check("en-US 已合并中文兜底", claudeZhEnMerged(res))
 	return failed
 }
 
@@ -511,12 +528,24 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 	}
 	m, _ := e.claudeZhManifest()
 	i18nDir := filepath.Join(res, "ion-dist", "i18n")
+	frontendMerged := mergeZhWithEn(filepath.Join(i18nDir, "en-US.json"), frontend)
+	desktopMerged := mergeZhWithEn(filepath.Join(res, "en-US.json"), desktop)
 	targets := []struct {
 		path string
 		data []byte
 	}{
-		{filepath.Join(i18nDir, "zh-CN.json"), mergeZhWithEn(filepath.Join(i18nDir, "en-US.json"), frontend)},
-		{filepath.Join(res, "zh-CN.json"), mergeZhWithEn(filepath.Join(res, "en-US.json"), desktop)},
+		{filepath.Join(i18nDir, "zh-CN.json"), frontendMerged},
+		{filepath.Join(res, "zh-CN.json"), desktopMerged},
+		// 兜底（参考 good9527 公开行为）：中文合并进 en-US，白名单/locale
+		// 任一未生效界面仍中文；原 en-US 已备份，还原逐字恢复。
+		{filepath.Join(i18nDir, "en-US.json"), frontendMerged},
+		{filepath.Join(res, "en-US.json"), desktopMerged},
+	}
+	if dyn := filepath.Join(i18nDir, "dynamic", "en-US.json"); func() bool { _, err := os.Stat(dyn); return err == nil }() {
+		targets = append(targets, struct {
+			path string
+			data []byte
+		}{dyn, mergeZhWithEn(dyn, frontend)})
 	}
 	for _, t := range targets {
 		if err := e.backupClaudeZh(m, t.path); err != nil {
@@ -572,7 +601,18 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 	if err := e.saveClaudeZhManifest(m); err != nil {
 		return nil, err
 	}
-	if failed := e.claudeZhVerify(res); len(failed) > 0 {
+	failed := e.claudeZhVerify(res)
+	// 白名单未命中但 en-US 兜底已合并时界面仍中文，不判失败（日志已记录）。
+	if claudeZhEnMerged(res) {
+		kept := failed[:0]
+		for _, f := range failed {
+			if !strings.Contains(f, "白名单") {
+				kept = append(kept, f)
+			}
+		}
+		failed = kept
+	}
+	if len(failed) > 0 {
 		return nil, fmt.Errorf("汉化写入后校验未通过，未生效项：%s。日志见 ~/.token-helper/logs/claude-zh.log，请把日志发回排查", strings.Join(failed, "；"))
 	}
 	msg := "Claude 桌面端已汉化并自动重新打开，即可看到中文界面（主窗口/侧边栏/设置；系统菜单与在线页面可能仍为英文）。Claude 升级后若变回英文，回来重新点一键汉化"
