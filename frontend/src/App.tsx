@@ -617,12 +617,12 @@ export default function App() {
       <aside className="sidebar">
         <div className="brand">
           <img className="brand-mark" src={LOGO_DATA_URI} alt="token-helper logo" />
-          <div><b>token-helper{version ? (
+          <div className="brand-text"><b>token-helper</b>{version ? (
             <button type="button" onClick={onVersionBadge}
               className={`brand-ver${update?.hasUpdate ? " has-update" : ""}`}
               title={update?.hasUpdate ? `有新版本 v${update.latest}，点击更新` : "点击检查更新"}>
               v{version}{update?.hasUpdate ? " ↑" : ""}
-            </button>) : null}</b><small>一键配置 AI 工具</small></div>
+            </button>) : null}<small>一键配置 AI 工具</small></div>
         </div>
         {NAV.map((n) => (
           <button key={n.id} className={`nav-item ${active === n.id ? "active" : ""}`} onClick={() => goPage(n.id)}>

@@ -53,6 +53,8 @@ func (e *Engine) toolFiles(tool ToolID) []string {
 		if res != "" {
 			files = append(files,
 				filepath.Join(res, "ion-dist", "i18n", "zh-CN.json"),
+				filepath.Join(res, "ion-dist.asar"),
+				claudeInfoPlistPath(res),
 				filepath.Join(res, "zh-CN.json"))
 		}
 		if m, err := e.claudeZhManifest(); err == nil {

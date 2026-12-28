@@ -198,3 +198,68 @@ func TestClaudeZhWhitelistRealBundle(t *testing.T) {
 		t.Fatal("must not create stray ion-dist dir")
 	}
 }
+
+// asar 布局：解包修补重打包、完整性哈希同步、还原逐字恢复。
+func TestClaudeZhAsarApplyRestore(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch filepath.Base(r.URL.Path) {
+		case "frontend-zh-CN.json":
+			_, _ = w.Write([]byte(`{"newChat":"新建对话"}`))
+		case "desktop-zh-CN.json":
+			_, _ = w.Write([]byte(`{"quit":"退出"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("TOKEN_HELPER_CLAUDE_ZH_BASE", srv.URL)
+	home := t.TempDir()
+	res := filepath.Join(home, "Claude.app", "Contents", "Resources")
+	src := filepath.Join(home, "src")
+	_ = os.MkdirAll(filepath.Join(src, "i18n"), 0o755)
+	_ = os.MkdirAll(filepath.Join(src, "assets"), 0o755)
+	_ = os.WriteFile(filepath.Join(src, "i18n", "en-US.json"), []byte(`{"newChat":"New Chat"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(src, "assets", "index-abc.js"), []byte(`var l=["en-US","de-DE","es-419"];`), 0o644)
+	_ = os.MkdirAll(res, 0o755)
+	asarPath := filepath.Join(res, "ion-dist.asar")
+	if err := buildAsar(src, asarPath, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	origAsar, _ := os.ReadFile(asarPath)
+	arc, _ := readAsar(asarPath)
+	plist := filepath.Join(home, "Claude.app", "Contents", "Info.plist")
+	_ = os.WriteFile(plist, []byte("<plist><key>ElectronAsarIntegrity</key><string>"+arc.headerHash()+"</string></plist>"), 0o644)
+	_ = os.WriteFile(filepath.Join(res, "en-US.json"), []byte(`{"quit":"Quit"}`), 0o644)
+	running := false
+	e := &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper"),
+		ClaudeDesktopDir: home, ClaudeZhResourcesDir: res, ClaudeRunningOverride: &running}
+	cfgPath := e.claudeZhConfigPath()
+	_ = os.MkdirAll(filepath.Dir(cfgPath), 0o700)
+	_ = os.WriteFile(cfgPath, []byte(`{"locale":"en-US"}`), 0o600)
+	if st := e.ClaudeZhStatus(); st.Applied || !strings.Contains(st.Message, "ion-dist.asar") {
+		t.Fatalf("status before: %+v", st)
+	}
+	if _, err := e.ApplyClaudeZh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	arc2, err := readAsar(asarPath)
+	if err != nil || !strings.Contains(string(arc2.entry("i18n/zh-CN.json")), "新建对话") ||
+		!strings.Contains(string(arc2.entry("i18n/en-US.json")), "新建对话") ||
+		!strings.Contains(string(arc2.entry("assets/index-abc.js")), `"zh-CN"`) {
+		t.Fatalf("patched asar: %v", err)
+	}
+	plistData, _ := os.ReadFile(plist)
+	if !strings.Contains(string(plistData), arc2.headerHash()) {
+		t.Fatal("plist integrity hash not synced")
+	}
+	if st := e.ClaudeZhStatus(); !st.Applied {
+		t.Fatalf("status after: %+v", st)
+	}
+	if _, err := e.RestoreClaudeZh(); err != nil {
+		t.Fatal(err)
+	}
+	restored, _ := os.ReadFile(asarPath)
+	if string(restored) != string(origAsar) {
+		t.Fatal("asar not restored verbatim")
+	}
+}

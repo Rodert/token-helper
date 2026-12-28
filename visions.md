@@ -14,6 +14,7 @@
 
 | 日期 | 决策 | 说明 |
 |---|---|---|
+| 2026-12-28 | 本条提交 | Claude 汉化 asar 布局修复（解包修补重打包+完整性哈希同步+ad-hoc 重签名+备份还原）+ 左上角详细版本号徽标溢出截断修复（品牌名下单独一行完整显示） |
 | 2026-12-28 | Grok 桥拦截严格判定 | 真机 v3.36.4 卡片报已修补但打开仍拦截、桥零请求：根因状态 OR 假阳性+bundle 部分成功+自动重开无 env。定版严格判定（双 workbench 无残留+校验和+state+settings/TOML 全成立才报已修补、逐项列未生效）、变体全扫描、写后复读、统一安装对象、带 env 重开、桥日志启动即创建、更新后自愈；借鉴项目均 MIT 只借鉴机制 |
 | 2026-12-28 | 本条提交 | 授权回跳改本地回环回调为主通道：真机授权成功但 macOS 未签名 deeplink 未被应用接收；应用监听 127.0.0.1 随机端口 /auth，授权页跳回环地址带短码+state，校验兑换后界面轮询，deeplink 兼容保留；服务端 redirect_uri 白名单（deeplink/回环），服务器小服务需重新部署 |
 | 2026-12-27 | 本条提交 | 品牌 logo 定版（维护者上传 3 张同设计图至 docs/）：扁平透明版 `Code_Generated_Image (1).png` 为主 logo——应用图标（package.sh 内嵌 512px base64，DMG/NSIS/AppImage 自动生效）、界面左上角、README 顶部、favicon；带阴影版 `Code_Generated_Image.png` 留作展示/社交图；JPG 版留作不支持透明的场景。推送通道不支持二进制改名，三图暂保留原文件名，规范名映射 logo.png/logo-shadow.png/logo.jpg 待维护者网页端改名后同步引用 |

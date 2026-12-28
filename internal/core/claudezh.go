@@ -1,10 +1,10 @@
 // Claude Desktop lightweight Chinese localization (tools section).
 // 轻量补丁：中文翻译 JSON 写入资源目录 + 前端语言白名单加 zh-CN +
-// config locale=zh-CN；不改 app.asar、不重签名。一键应用/一键还原，
+// config locale=zh-CN；新版 ion-dist.asar 布局解包修补后重打包并同步
+// Electron 完整性哈希、macOS ad-hoc 重签名。一键应用/一键还原，
 // 写前备份，运行中拒绝并提示退出，官方升级覆盖后可重跑。
 //
-// 翻译资源来自 javaht/claude-desktop-zh-cn（MIT 许可证，与本项目
-// PolyForm Noncommercial 兼容）：运行时从其仓库下发并缓存到本机，
+// 翻译资源来自 javaht/claude-desktop-zh-cn（MIT 许可证，与本项目 MIT 兼容）：运行时从其仓库下发并缓存到本机，
 // 署名与许可证文本随缓存保存（THIRD-PARTY-NOTICE.txt），不复制其代码。
 package core
 
@@ -126,7 +126,17 @@ func (e *Engine) ClaudeZhStatus() ClaudeZhStatus {
 		return st
 	}
 	if layout := claudeZhLayout(res); layout == "asar" {
-		st.Message = "检测到新版 Claude 前端打包在 ion-dist.asar 里（无 ion-dist 目录），轻量补丁无法直接写入，汉化未生效。请把 Claude 版本发回排查，不要反复重试"
+		applied, detail := claudeZhAsarApplied(res)
+		locale := ""
+		if m, err := readJSONMap(e.claudeZhConfigPath()); err == nil {
+			locale, _ = m["locale"].(string)
+		}
+		st.Applied = applied && locale == "zh-CN"
+		if st.Applied {
+			st.Message = "已汉化（ion-dist.asar 内中文资源+白名单+中文语言均已确认）。Claude 升级后若变回英文，重新点一键汉化即可"
+		} else {
+			st.Message = "新版 Claude 前端为 ion-dist.asar 布局，未汉化（" + detail + "）。点一键汉化自动解包修补重打包（自动退出并重开 Claude）"
+		}
 		return st
 	}
 	_, zhErr := os.Stat(filepath.Join(res, "ion-dist", "i18n", "zh-CN.json"))
@@ -172,10 +182,10 @@ func claudeZhLayout(res string) string {
 	_, asarErr := os.Stat(filepath.Join(res, "ion-dist.asar"))
 	_, enErr := os.Stat(filepath.Join(res, "ion-dist", "i18n", "en-US.json"))
 	switch {
-	case enErr == nil:
-		return "dir"
 	case asarErr == nil:
 		return "asar"
+	case enErr == nil:
+		return "dir"
 	default:
 		return "unknown"
 	}
@@ -262,7 +272,8 @@ type claudeZhManifest struct {
 		Existed    bool   `json:"existed"`
 		BackupFile string `json:"backupFile,omitempty"`
 	} `json:"files"`
-	PrevLocale string `json:"prevLocale"`
+	PrevLocale string          `json:"prevLocale"`
+	Slots      []frameworkSlot `json:"slots,omitempty"`
 }
 
 // backupClaudeZhFile 首次修改前备份（已有清单不覆盖原始快照）。
@@ -388,8 +399,10 @@ func (e *Engine) patchLanguageWhitelist(m *claudeZhManifest, resDir string) (str
 			last = loc[1]
 		}
 		b.WriteString(s[last:])
-		if err := e.backupClaudeZh(m, p); err != nil {
-			return "", err
+		if m != nil {
+			if err := e.backupClaudeZh(m, p); err != nil {
+				return "", err
+			}
 		}
 		if err := writeFileAtomic(p, []byte(b.String()), 0o644); err != nil {
 			return "", fmt.Errorf("写入语言白名单失败（%s）：%v。若弹出 macOS「应用管理」权限弹窗，请允许 token-helper 更新其他应用程序后重试；没弹窗请点「打开应用管理设置」手动开启", p, err)
@@ -449,7 +462,57 @@ func (e *Engine) reopenClaudeDesktop() {
 }
 
 // claudeZhVerify 逐项校验并写日志，返回未通过项（空=全部通过）。
+func claudeZhAsarApplied(res string) (bool, string) {
+	arc, err := readAsar(filepath.Join(res, "ion-dist.asar"))
+	if err != nil {
+		return false, "asar 读取失败"
+	}
+	zh := arc.entry("i18n/zh-CN.json") != nil
+	whitelisted := false
+	for rel := range arc.entries() {
+		if strings.HasSuffix(rel, ".js") {
+			if data := arc.entry(rel); data != nil && langArrayWithZhRe.Match(data) {
+				whitelisted = true
+			}
+		}
+	}
+	detail := fmt.Sprintf("中文资源=%v 白名单=%v en合并=%v", zh, whitelisted, claudeZhAsarEnMerged(res))
+	return (zh && whitelisted) || claudeZhAsarEnMerged(res), detail
+}
+
+func claudeZhAsarEnMerged(res string) bool {
+	arc, err := readAsar(filepath.Join(res, "ion-dist.asar"))
+	if err != nil {
+		return false
+	}
+	for _, r := range string(arc.entry("i18n/en-US.json")) {
+		if r >= '\u4e00' && r <= '\u9fff' {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Engine) claudeZhVerify(res string) []string {
+	if claudeZhLayout(res) == "asar" {
+		var failed []string
+		applied, detail := claudeZhAsarApplied(res)
+		e.claudeZhLog("verify asar: %s", detail)
+		if !applied {
+			failed = append(failed, "asar 内中文资源/白名单（"+detail+"）")
+		}
+		locale := ""
+		if m, err := readJSONMap(e.claudeZhConfigPath()); err == nil {
+			locale, _ = m["locale"].(string)
+		}
+		if locale != "zh-CN" {
+			failed = append(failed, "config locale=zh-CN（实际 "+locale+"）")
+		}
+		if _, err := os.Stat(filepath.Join(res, "zh-CN.json")); err != nil {
+			failed = append(failed, "桌面中文资源 zh-CN.json")
+		}
+		return failed
+	}
 	var failed []string
 	check := func(name string, ok bool) {
 		e.claudeZhLog("verify %s: %v", name, ok)
@@ -485,12 +548,17 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 	if res == "" {
 		return nil, fmt.Errorf("未检测到 Claude 桌面端（/Applications/Claude.app 不存在），请先安装官方客户端")
 	}
-	if layout := claudeZhLayout(res); layout != "dir" {
-		return nil, fmt.Errorf("Claude 前端布局为 %s（ion-dist.asar 打包或资源缺失），轻量补丁无法写入白名单，汉化未生效。请把 Claude 版本与日志 ~/.token-helper/logs/claude-zh.log 发回排查", layout)
+	layout := claudeZhLayout(res)
+	if layout == "unknown" {
+		return nil, fmt.Errorf("未找到 Claude 前端资源（ion-dist 目录与 ion-dist.asar 都不存在），汉化未生效。请把 Claude 版本与日志 ~/.token-helper/logs/claude-zh.log 发回排查")
 	}
 	// 权限预检放在退出 Claude 之前：macOS「应用管理」未授权时写入直接
 	// operation not permitted 且系统不再弹窗（TCC 已拒绝），必须引导手动开启。
-	for _, dir := range []string{res, filepath.Join(res, "ion-dist", "i18n")} {
+	probeDirs := []string{res}
+	if layout == "dir" {
+		probeDirs = append(probeDirs, filepath.Join(res, "ion-dist", "i18n"))
+	}
+	for _, dir := range probeDirs {
 		probe := filepath.Join(dir, ".token-helper-write-probe")
 		if werr := os.WriteFile(probe, []byte("ok"), 0o644); werr != nil {
 			e.claudeZhLog("permission probe failed dir=%s err=%v", dir, werr)
@@ -527,7 +595,31 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 		return nil, derr
 	}
 	m, _ := e.claudeZhManifest()
-	i18nDir := filepath.Join(res, "ion-dist", "i18n")
+	// asar 布局：解包到临时目录按目录布局修补，最后重打包替换。
+	patchRes := res
+	var asarUnpacked, asarExecutable map[string]bool
+	var oldAsarHash string
+	if layout == "asar" {
+		asarPath := filepath.Join(res, "ion-dist.asar")
+		arc, aerr := readAsar(asarPath)
+		if aerr != nil {
+			return nil, fmt.Errorf("读取 ion-dist.asar 失败，汉化未生效：%w", aerr)
+		}
+		oldAsarHash = arc.headerHash()
+		tmp, terr := os.MkdirTemp(e.AppDir, "claude-zh-asar-*")
+		if terr != nil {
+			return nil, terr
+		}
+		defer os.RemoveAll(tmp)
+		patchRes = tmp
+		u, x, xerr := extractAsar(asarPath, filepath.Join(tmp, "ion-dist"))
+		if xerr != nil {
+			return nil, fmt.Errorf("解包 ion-dist.asar 失败，汉化未生效：%w", xerr)
+		}
+		asarUnpacked, asarExecutable = u, x
+		e.claudeZhLog("asar extracted: %d entries, %d unpacked", len(arc.entries()), len(u))
+	}
+	i18nDir := filepath.Join(patchRes, "ion-dist", "i18n")
 	frontendMerged := mergeZhWithEn(filepath.Join(i18nDir, "en-US.json"), frontend)
 	desktopMerged := mergeZhWithEn(filepath.Join(res, "en-US.json"), desktop)
 	targets := []struct {
@@ -548,7 +640,9 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 		}{dyn, mergeZhWithEn(dyn, frontend)})
 	}
 	for _, t := range targets {
-		if err := e.backupClaudeZh(m, t.path); err != nil {
+		if strings.HasPrefix(t.path, patchRes) && patchRes != res {
+			// 临时解包目录文件不入清单，原始 asar 整体备份即可还原。
+		} else if err := e.backupClaudeZh(m, t.path); err != nil {
 			return nil, err
 		}
 		if err := os.MkdirAll(filepath.Dir(t.path), 0o755); err != nil {
@@ -558,7 +652,11 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 			return nil, fmt.Errorf("写入中文资源失败（可能需要管理员权限）: %w", err)
 		}
 	}
-	whitelistFile, werr := e.patchLanguageWhitelist(m, res)
+	whitelistManifest := m
+	if layout == "asar" {
+		whitelistManifest = nil
+	}
+	whitelistFile, werr := e.patchLanguageWhitelist(whitelistManifest, patchRes)
 	if werr != nil {
 		return nil, werr
 	}
@@ -598,12 +696,43 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 			_ = writeFileAtomic(p3CfgPath, p3Raw, 0o600)
 		}
 	}
+	if layout == "asar" {
+		asarPath := filepath.Join(res, "ion-dist.asar")
+		if err := e.backupClaudeZh(m, asarPath); err != nil {
+			return nil, err
+		}
+		if err := e.backupClaudeZh(m, claudeInfoPlistPath(res)); err != nil {
+			return nil, err
+		}
+		newAsar := filepath.Join(res, "ion-dist.asar.token-helper-new")
+		if err := buildAsar(filepath.Join(patchRes, "ion-dist"), newAsar, asarUnpacked, asarExecutable); err != nil {
+			_ = os.Remove(newAsar)
+			return nil, fmt.Errorf("重打包 ion-dist.asar 失败，汉化未生效：%w", err)
+		}
+		arc, aerr := readAsar(newAsar)
+		if aerr != nil || arc.entry("i18n/zh-CN.json") == nil {
+			_ = os.Remove(newAsar)
+			return nil, fmt.Errorf("重打包后的 ion-dist.asar 校验未通过，汉化未生效")
+		}
+		if err := os.Rename(newAsar, asarPath); err != nil {
+			return nil, fmt.Errorf("替换 ion-dist.asar 失败：%w", err)
+		}
+		slots, serr := e.syncAsarIntegrity(res, oldAsarHash, arc.headerHash())
+		if serr != nil {
+			return nil, serr
+		}
+		if len(m.Slots) == 0 {
+			m.Slots = slots
+		}
+		e.resignClaudeApp(res)
+		e.claudeZhLog("asar repacked and integrity synced")
+	}
 	if err := e.saveClaudeZhManifest(m); err != nil {
 		return nil, err
 	}
 	failed := e.claudeZhVerify(res)
 	// 白名单未命中但 en-US 兜底已合并时界面仍中文，不判失败（日志已记录）。
-	if claudeZhEnMerged(res) {
+	if claudeZhEnMerged(res) || (layout == "asar" && claudeZhAsarEnMerged(res)) {
 		kept := failed[:0]
 		for _, f := range failed {
 			if !strings.Contains(f, "白名单") {
@@ -659,6 +788,12 @@ func (e *Engine) RestoreClaudeZh() (result *ApplyResult, err error) {
 		} else {
 			_ = os.Remove(f.Path)
 		}
+	}
+	if len(m.Slots) > 0 {
+		e.restoreFrameworkSlots(m.Slots)
+	}
+	if res := e.claudeZhResourcesDir(); res != "" {
+		e.resignClaudeApp(res)
 	}
 	_ = os.RemoveAll(e.claudeZhBackupDir())
 	return &ApplyResult{Tool: "claude-desktop-zh", Message: "已还原为汉化前的原始状态，Claude 已自动重新打开"}, nil
