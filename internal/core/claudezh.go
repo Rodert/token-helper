@@ -724,7 +724,12 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 		if len(m.Slots) == 0 {
 			m.Slots = slots
 		}
-		e.resignClaudeApp(res)
+		if verr := e.verifyAsarIntegrity(res, arc.headerHash()); verr != nil {
+			return nil, verr
+		}
+		if rerr := e.resignClaudeApp(res); rerr != nil {
+			return nil, fmt.Errorf("汉化后重签名/校验失败，Claude 可能无法启动，请点一键还原或重装官方版：%w", rerr)
+		}
 		e.claudeZhLog("asar repacked and integrity synced")
 	}
 	if err := e.saveClaudeZhManifest(m); err != nil {
@@ -793,7 +798,9 @@ func (e *Engine) RestoreClaudeZh() (result *ApplyResult, err error) {
 		e.restoreFrameworkSlots(m.Slots)
 	}
 	if res := e.claudeZhResourcesDir(); res != "" {
-		e.resignClaudeApp(res)
+		if rerr := e.resignClaudeApp(res); rerr != nil {
+			return nil, fmt.Errorf("还原后重签名/校验失败，Claude 可能无法启动，请重装官方版：%w", rerr)
+		}
 	}
 	_ = os.RemoveAll(e.claudeZhBackupDir())
 	return &ApplyResult{Tool: "claude-desktop-zh", Message: "已还原为汉化前的原始状态，Claude 已自动重新打开"}, nil

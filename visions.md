@@ -42,6 +42,7 @@
 | 2026-12-27 | 对外英文 | commit message、README、Release 说明等对外文案用英文；内部文档 develop.md/visions.md/AGENTS.md 中文保留。历史中文 commit 不改写，本轮逐文件英文 commit 强更新一版 |
 
 ## 变更记录
+- 2026-12-28 本条提交：Claude 汉化启动崩溃修复（20.3155.1 EXC_BREAKPOINT）——重签名改 inside-out 保 entitlements（清洗受限/provisioning 键+disable-library-validation+hardened runtime+identifier DR，移植 javaht MIT）+ codesign verify strict；asar 完整性回读校验（plist 字典+Framework 摘要槽一致才报成功，解析失败明确中止）；版本号顶部状态条首位已随 42b8d46 同批。
 - 2026-12-28 本条提交：详细版本号移顶部状态条首位醒目显示（用户定版「放到明显位置、不要每次都盖住」），侧栏品牌区撤版本徽标；顶部版本号完整不截断、有新版本变橙点击更新，截图自检。
 - 2026-12-28 本条提交：克隆参考项目（AI-Helper/Cursor-Byok-Community/AnyCursor/cursor-byok，均 MIT）本地逐文件对照补齐 Grok 桥缺口——bundle 域名全集、state cursorCreds 路由+serverConfig、ultra 账号、桥端点面（GetUsableModels/DefaultModel/ServerConfig/unary/BidiAppend+RunSSE）、3.34+ 私有推理门控修补（engine/daemon/workbench）；借鉴处保留版权声明，AnyCursor engine 目录注入未采用。
 - 2026-12-28 本条提交：Grok Build 桥拦截修复——严格状态判定（双 workbench 含本地无官方残留+product.json 校验和一致+state 同指本地+settings/TOML 生效才报已修补，界面逐项列未生效）、bundle 双文件必处理+地址形态变体扫描+残留报错回滚+校验和强制同步+写后复读、settings JSONC 支持/损坏报错、TOML 失败报错回滚、自动重开带 env、新旧名统一安装对象、桥日志启动即创建、客户端更新后自愈；假阳性回归单测覆盖。借鉴 HuZhenhan/Cursor-Byok-Community、EngramLabs-si/AnyCursor（均 MIT）机制自实现。

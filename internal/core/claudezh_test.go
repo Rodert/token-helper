@@ -228,7 +228,7 @@ func TestClaudeZhAsarApplyRestore(t *testing.T) {
 	origAsar, _ := os.ReadFile(asarPath)
 	arc, _ := readAsar(asarPath)
 	plist := filepath.Join(home, "Claude.app", "Contents", "Info.plist")
-	_ = os.WriteFile(plist, []byte("<plist><key>ElectronAsarIntegrity</key><string>"+arc.headerHash()+"</string></plist>"), 0o644)
+	_ = os.WriteFile(plist, []byte(`<?xml version="1.0"?><plist version="1.0"><dict><key>ElectronAsarIntegrity</key><dict><key>Resources/ion-dist.asar</key><dict><key>algorithm</key><string>SHA256</string><key>hash</key><string>`+arc.headerHash()+`</string></dict></dict></dict></plist>`), 0o644)
 	_ = os.WriteFile(filepath.Join(res, "en-US.json"), []byte(`{"quit":"Quit"}`), 0o644)
 	running := false
 	e := &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper"),

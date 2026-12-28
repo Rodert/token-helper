@@ -15,9 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -392,6 +390,32 @@ func parseBplistIntegrity(data []byte) map[string][2]string {
 	return out
 }
 
+// parseIntegrityDict reads ElectronAsarIntegrity from binary or XML plist.
+func parseIntegrityDict(data []byte) map[string][2]string {
+	if m := parseBplistIntegrity(data); m != nil {
+		return m
+	}
+	root := parseXMLPlistDict(data)
+	integ, _ := root["ElectronAsarIntegrity"].(map[string]any)
+	if integ == nil {
+		return nil
+	}
+	out := map[string][2]string{}
+	for k, v := range integ {
+		m, _ := v.(map[string]any)
+		if m == nil {
+			continue
+		}
+		algo, _ := m["algorithm"].(string)
+		hash, _ := m["hash"].(string)
+		out[k] = [2]string{algo, hash}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func integrityDictDigest(integ map[string][2]string) []byte {
 	keys := make([]string, 0, len(integ))
 	for k := range integ {
@@ -422,15 +446,15 @@ func (e *Engine) syncAsarIntegrity(res, oldHash, newHash string) ([]frameworkSlo
 		e.claudeZhLog("asar integrity: Info.plist 无旧头哈希，跳过同步")
 		return nil, nil
 	}
-	integ := parseBplistIntegrity(data)
+	integ := parseIntegrityDict(data)
+	if integ == nil {
+		return nil, fmt.Errorf("Info.plist 声明了 asar 完整性但字典解析失败，无法同步 Framework 摘要槽，汉化中止以免 Claude 无法启动")
+	}
 	updated := bytes.ReplaceAll(data, []byte(oldHash), []byte(newHash))
 	if err := writeFileAtomic(plistPath, updated, 0o644); err != nil {
 		return nil, fmt.Errorf("同步 Info.plist 完整性哈希失败：%w", err)
 	}
 	e.claudeZhLog("asar integrity: Info.plist 头哈希已同步")
-	if integ == nil {
-		return nil, nil
-	}
 	for k, v := range integ {
 		if v[1] == oldHash {
 			integ[k] = [2]string{v[0], newHash}
@@ -485,13 +509,49 @@ func (e *Engine) restoreFrameworkSlots(slots []frameworkSlot) {
 	}
 }
 
-// resignClaudeApp macOS 改包后 ad-hoc 重签名（参考 javaht 整包重签行为；
-// 原签名封印已被修补打破，不重签可能被 Gatekeeper/完整性拦截）。
-func (e *Engine) resignClaudeApp(res string) {
-	if runtime.GOOS != "darwin" || e.ClaudeZhResourcesDir != "" {
-		return
+// verifyAsarIntegrity re-reads Info.plist + Framework slot and checks they
+// match the new asar header hash. Mismatch = Electron refuses/crashes at
+// launch, so callers must treat it as failure, never success.
+func (e *Engine) verifyAsarIntegrity(res, newHash string) error {
+	plistPath := claudeInfoPlistPath(res)
+	data, err := os.ReadFile(plistPath)
+	if err != nil {
+		return fmt.Errorf("完整性校验读 Info.plist 失败：%w", err)
 	}
-	app := filepath.Dir(filepath.Dir(res))
-	out, err := exec.Command("codesign", "--force", "--deep", "--sign", "-", app).CombinedOutput()
-	e.claudeZhLog("codesign ad-hoc resign err=%v out=%s", err, strings.TrimSpace(string(out)))
+	integ := parseIntegrityDict(data)
+	if integ == nil {
+		if bytes.Contains(data, []byte(newHash)) {
+			return nil
+		}
+		return fmt.Errorf("完整性校验未通过：Info.plist 无新 asar 头哈希，Claude 可能无法启动")
+	}
+	found := false
+	for _, v := range integ {
+		if v[1] == newHash {
+			found = true
+		}
+	}
+	if !found {
+		return fmt.Errorf("完整性校验未通过：ElectronAsarIntegrity 未指向新 asar，Claude 可能无法启动")
+	}
+	fw, err := os.ReadFile(claudeFrameworkPath(res))
+	if err != nil {
+		return nil
+	}
+	expected := integrityDictDigest(integ)
+	for start := 0; ; {
+		idx := bytes.Index(fw[start:], integrityDigestSentinel)
+		if idx < 0 {
+			break
+		}
+		slot := start + idx + len(integrityDigestSentinel)
+		if slot+34 <= len(fw) && fw[slot] == 1 {
+			if !bytes.Equal(fw[slot+2:slot+34], expected) {
+				return fmt.Errorf("完整性校验未通过：Electron Framework 摘要槽与 Info.plist 不一致，Claude 可能无法启动")
+			}
+		}
+		start = start + idx + 1
+	}
+	e.claudeZhLog("asar integrity verified: plist + framework slot match new header")
+	return nil
 }
