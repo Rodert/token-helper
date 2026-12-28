@@ -5,8 +5,13 @@
 // to this service) so the browser sends the New API session cookie.
 //
 // Flow: the desktop app opens /token-helper/authorize?state=...&app=token-helper,
-// this page confirms the signed-in New API user (via /api/user/self with
-// the browser cookie), mints a one-time code (5 min, hash-only storage)
+// this page confirms the signed-in New API user. Current New API keeps the
+// dashboard access token in browser memory (15-min Bearer) with an HttpOnly
+// refresh cookie scoped to /api/user/auth, so the page first calls
+// POST /api/user/auth/refresh (same origin) to obtain a fresh access token
+// and sends it to /confirm; the server re-validates via /api/user/self.
+// Legacy cookie + New-Api-User sessions remain supported. Then it mints a
+// one-time code (5 min, hash-only storage)
 // and redirects to token-helper://auth?code=...&state=... . The app then
 // exchanges the code at POST /api/token-helper/exchange for the session
 // and an API key. Plain keys never appear in the deeplink.
@@ -79,9 +84,10 @@ type exchangePayload struct {
 }
 
 type sessionPayload struct {
-	UserID   int64             `json:"user_id"`
-	Username string            `json:"username"`
-	Cookies  map[string]string `json:"cookies,omitempty"`
+	UserID      int64             `json:"user_id"`
+	Username    string            `json:"username"`
+	AccessToken string            `json:"access_token,omitempty"`
+	Cookies     map[string]string `json:"cookies,omitempty"`
 }
 
 type codeStore struct {
@@ -169,10 +175,11 @@ func (l *limiter) allow(ip string) bool {
 // ---- New API client (existing session cookie, no source changes) ----
 
 type newAPIClient struct {
-	base    string
-	cookies []*http.Cookie
-	userID  int64
-	client  *http.Client
+	base        string
+	cookies     []*http.Cookie
+	userID      int64
+	accessToken string // current New API dashboard Bearer (from refresh)
+	client      *http.Client
 }
 
 type envelope struct {
@@ -193,7 +200,11 @@ func (c *newAPIClient) do(method, path string, payload any) (*envelope, int, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	if c.userID > 0 {
+	if c.accessToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.accessToken)
+	} else if c.userID > 0 {
+		// Legacy session-cookie auth; current New API rejects the
+		// obsolete New-Api-User header alongside a Bearer token.
 		req.Header.Set("New-Api-User", strconv.FormatInt(c.userID, 10))
 	}
 	for _, ck := range c.cookies {
@@ -431,11 +442,26 @@ button:disabled{opacity:.5}.hint{color:#94a3b8;font-size:14px;line-height:1.6}a{
 <script>
 const state = %q, loginPath = %q;
 const msg = document.getElementById('msg'), go = document.getElementById('go');
-function userId(){ try { const u = JSON.parse(localStorage.getItem('user') || '{}'); return u.id || 0; } catch(e){ return 0; } }
+function legacyUserId(){ try { const u = JSON.parse(localStorage.getItem('user') || '{}'); return u.id || 0; } catch(e){ return 0; } }
+// Current New API: access token lives in page memory only; the refresh
+// credential is an HttpOnly cookie scoped to /api/user/auth. Same-origin
+// refresh exchanges it for a fresh Bearer (and rotates the cookie).
+async function refreshToken(){
+  try {
+    const res = await fetch('/api/user/auth/refresh', {method:'POST', credentials:'same-origin',
+      headers:{'Content-Type':'application/json'}, body:'{}'});
+    const data = await res.json().catch(()=>({}));
+    const bundle = data && data.data ? data.data : data;
+    if (res.ok && bundle && bundle.access_token) return bundle.access_token;
+  } catch(e){}
+  return '';
+}
 async function confirm(){
   go.disabled = true; msg.textContent = '正在授权…';
+  const access_token = await refreshToken();
   const res = await fetch('/token-helper/authorize/confirm', {method:'POST', credentials:'same-origin',
-    headers:{'Content-Type':'application/json'}, body: JSON.stringify({state, app:'token-helper', user_id:userId()})});
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({state, app:'token-helper', user_id:legacyUserId(), access_token})});
   const data = await res.json().catch(()=>({}));
   if (res.ok && data.redirect) { msg.textContent = '授权成功，正在回到 token-helper…'; location.href = data.redirect; return; }
   if (res.status === 401) {
@@ -446,14 +472,18 @@ async function confirm(){
   go.disabled = false;
 }
 go.onclick = confirm;
-if (userId()) { msg.textContent = '已检测到平台登录，点击确认完成授权。'; go.disabled = false; }
-else { confirm(); }
+(async () => {
+  const token = await refreshToken();
+  if (token || legacyUserId()) { msg.textContent = '已检测到平台登录，点击确认完成授权。'; go.disabled = false; }
+  else { msg.innerHTML = '你还没有登录平台。<a href="' + loginPath + '">先去登录</a>，登录后回到本页点确认。'; go.disabled = false; }
+})();
 </script></body></html>`
 
 type confirmRequest struct {
-	State  string `json:"state"`
-	App    string `json:"app"`
-	UserID int64  `json:"user_id"`
+	State       string `json:"state"`
+	App         string `json:"app"`
+	UserID      int64  `json:"user_id"`
+	AccessToken string `json:"access_token"`
 }
 
 func (s *server) confirm(w http.ResponseWriter, r *http.Request) {
@@ -468,11 +498,12 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cookies := r.Cookies()
-	if len(cookies) == 0 {
+	accessToken := strings.TrimSpace(in.AccessToken)
+	if accessToken == "" && len(cookies) == 0 {
 		fail(w, http.StatusUnauthorized, "未登录平台")
 		return
 	}
-	api := &newAPIClient{base: s.cfg.newAPI, cookies: cookies, userID: in.UserID, client: s.client}
+	api := &newAPIClient{base: s.cfg.newAPI, cookies: cookies, userID: in.UserID, accessToken: accessToken, client: s.client}
 	user, err := api.self()
 	if err != nil {
 		fail(w, http.StatusUnauthorized, "未登录或会话已过期，请先登录平台")
@@ -491,7 +522,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request) {
 		APIKey:  key,
 		BaseURL: s.cfg.publicBase,
 		Model:   s.cfg.defaultModel,
-		Session: sessionPayload{UserID: user.ID, Username: user.Username, Cookies: cookieMap},
+		Session: sessionPayload{UserID: user.ID, Username: user.Username, AccessToken: accessToken, Cookies: cookieMap},
 	}
 	code, err := s.store.mint(in.State, s.cfg.codeTTL, payload)
 	if err != nil {

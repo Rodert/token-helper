@@ -36,6 +36,8 @@
 | 2026-12-27 | 对外英文 | commit message、README、Release 说明等对外文案用英文；内部文档 develop.md/visions.md/AGENTS.md 中文保留。历史中文 commit 不改写，本轮逐文件英文 commit 强更新一版 |
 
 ## 变更记录
+- 2026-12-28 本条提交：浏览器授权识别登录态修复（真机：已登录仍显示未登录、confirm 401、请求只有 new_api_has_session=1）——现行 New API 登录态为内存 Bearer + HttpOnly refresh cookie（Path=/api/user/auth），授权页同源 POST /api/user/auth/refresh 换 access token 传 confirm，服务端 Bearer 复核 /api/user/self 并把 access_token 随会话兑换给应用查余额/分组，旧 cookie 方式兼容；部署文档补「更新小服务」照抄命令（服务端变更须在用户服务器重新部署）。
+- 2026-12-28 本条提交：Claude 汉化真机日志修复——白名单正则漏 es-419 数字语言代码致修补未命中（兼容数字/单引号/多处数组，扫描与修补落日志）；macOS 应用管理权限未授予时 probe 直接失败且不弹窗，预检提前到退出 Claude 前、卡片「打开应用管理设置」跳转 Privacy_AppBundles 引导手动开启后重试；校验逐项落日志且错误列明未生效项；ion-dist.asar 布局明确报错不误写目录。
 - 2026-12-27 本条提交：详细版本号完整露出（v0.3.1-dev.<run>+<commit>，左上角不截断，设置/日志页构建信息）；Grok storage 损坏根因修复——state.vscdb 文本键误写 blob 致客户端 startsWith 失败，改保存储类型写回（旧快照还原顺带修复）、自动退出 Cursor→配置→自动重开、每次写入带时间戳历史快照。
 - 2026-12-27 备份版本历史定版：每次配置/重新配置/汉化/还原前另存带时间戳备份版本（backups/<tool>/history/，工具/时间/操作/文件清单），不覆盖旧版、可追溯；卡片「备份历史」恢复任意一版（恢复前当前状态先另存）；首次快照保留，恢复原样不删历史。
 - 2026-12-27 平台地址迁移修正：浏览器授权平台 URL 默认 https://ai.silicogrove.com，旧版已存 chongplus 节点地址启动自动迁移覆盖，用户手动改的其他地址不动。

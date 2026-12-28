@@ -164,3 +164,56 @@ func TestConfirmRequiresLogin(t *testing.T) {
 		t.Fatalf("未登录 confirm 应 401，得 %d", status)
 	}
 }
+
+// Current New API: no session cookie reaches /confirm (refresh cookie is
+// HttpOnly and path-scoped to /api/user/auth); the page refreshes and
+// sends a Bearer access token instead. Confirm must accept that alone.
+func TestConfirmWithBearerOnly(t *testing.T) {
+	mux := http.NewServeMux()
+	authed := func(r *http.Request) bool {
+		return r.Header.Get("Authorization") == "Bearer jwt-1" && r.Header.Get("New-Api-User") == ""
+	}
+	mux.HandleFunc("/api/user/self", func(w http.ResponseWriter, r *http.Request) {
+		if !authed(r) {
+			fmt.Fprint(w, `{"success":false,"message":"unauthorized"}`)
+			return
+		}
+		fmt.Fprint(w, `{"success":true,"data":{"id":7,"username":"alice"}}`)
+	})
+	mux.HandleFunc("/api/token/", func(w http.ResponseWriter, r *http.Request) {
+		if !authed(r) {
+			fmt.Fprint(w, `{"success":false,"message":"unauthorized"}`)
+			return
+		}
+		fmt.Fprint(w, `{"success":true,"data":[{"id":3,"name":"token-helper","key":"sk-real-key","status":1}]}`)
+	})
+	api := httptest.NewServer(mux)
+	defer api.Close()
+	srv := httptest.NewServer(testServer(api.URL).routes())
+	defer srv.Close()
+
+	state := "state-bearer-0123456789"
+	body := fmt.Sprintf(`{"state":%q,"app":"token-helper","access_token":"jwt-1"}`, state)
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/token-helper/authorize/confirm", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: "new_api_has_session", Value: "1"})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("Bearer confirm 应成功: %d %v", resp.StatusCode, out)
+	}
+	code := codeFromRedirect(t, out)
+	status, out := exchange(t, srv, code, state)
+	if status != http.StatusOK {
+		t.Fatalf("exchange 应成功: %d %v", status, out)
+	}
+	sess := out["data"].(map[string]any)["session"].(map[string]any)
+	if sess["access_token"] != "jwt-1" {
+		t.Fatalf("会话应带 access_token 供应用查余额/分组: %v", sess)
+	}
+}
