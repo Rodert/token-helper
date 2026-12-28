@@ -14,6 +14,7 @@
 
 | 日期 | 决策 | 说明 |
 |---|---|---|
+| 2026-12-28 | 本条提交 | 详细版本号位置定版：顶部状态条首位醒目完整显示不被盖，侧栏不再放版本徽标（推翻左上角品牌名下） |
 | 2026-12-28 | 本条提交 | AGENTS 定版：每次改完必须自检（构建/单测/截图/关键路径）后才交付；MIT 兼容开源代码可直接复用为底层保留声明 |
 | 2026-12-28 | 本条提交 | Claude 汉化 asar 布局修复（解包修补重打包+完整性哈希同步+ad-hoc 重签名+备份还原）+ 左上角详细版本号徽标溢出截断修复（品牌名下单独一行完整显示） |
 | 2026-12-28 | Grok 桥拦截严格判定 | 真机 v3.36.4 卡片报已修补但打开仍拦截、桥零请求：根因状态 OR 假阳性+bundle 部分成功+自动重开无 env。定版严格判定（双 workbench 无残留+校验和+state+settings/TOML 全成立才报已修补、逐项列未生效）、变体全扫描、写后复读、统一安装对象、带 env 重开、桥日志启动即创建、更新后自愈；借鉴项目均 MIT 只借鉴机制 |
@@ -41,6 +42,7 @@
 | 2026-12-27 | 对外英文 | commit message、README、Release 说明等对外文案用英文；内部文档 develop.md/visions.md/AGENTS.md 中文保留。历史中文 commit 不改写，本轮逐文件英文 commit 强更新一版 |
 
 ## 变更记录
+- 2026-12-28 本条提交：详细版本号移顶部状态条首位醒目显示（用户定版「放到明显位置、不要每次都盖住」），侧栏品牌区撤版本徽标；顶部版本号完整不截断、有新版本变橙点击更新，截图自检。
 - 2026-12-28 本条提交：克隆参考项目（AI-Helper/Cursor-Byok-Community/AnyCursor/cursor-byok，均 MIT）本地逐文件对照补齐 Grok 桥缺口——bundle 域名全集、state cursorCreds 路由+serverConfig、ultra 账号、桥端点面（GetUsableModels/DefaultModel/ServerConfig/unary/BidiAppend+RunSSE）、3.34+ 私有推理门控修补（engine/daemon/workbench）；借鉴处保留版权声明，AnyCursor engine 目录注入未采用。
 - 2026-12-28 本条提交：Grok Build 桥拦截修复——严格状态判定（双 workbench 含本地无官方残留+product.json 校验和一致+state 同指本地+settings/TOML 生效才报已修补，界面逐项列未生效）、bundle 双文件必处理+地址形态变体扫描+残留报错回滚+校验和强制同步+写后复读、settings JSONC 支持/损坏报错、TOML 失败报错回滚、自动重开带 env、新旧名统一安装对象、桥日志启动即创建、客户端更新后自愈；假阳性回归单测覆盖。借鉴 HuZhenhan/Cursor-Byok-Community、EngramLabs-si/AnyCursor（均 MIT）机制自实现。
 - 2026-12-28 本条提交：默认模型优先级链（用户定版）——每工具默认最高优先，列表没有按链序回退其余默认模型（Claude 无 Sonnet 5.5 选 GPT 6.2 Sol），全没有才回退首个并提示；后端 ResolveModelInList 与前端拉模型选择同序实现、单测覆盖链序/手动保留/模糊变体。

@@ -222,3 +222,9 @@ ol.guide li::marker { color: var(--accent); font-weight: 700; }
 .brand-text b { white-space: nowrap; }
 .brand-ver { display: inline-block; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; word-break: break-all; }
 @media (max-width: 820px) { .brand-text { display: none; } }
+
+/* detailed version: prominent first item in top status bar, never covered/clipped (2026-12-28 user) */
+.topbar-version { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 1.5px solid var(--accent); border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700; white-space: nowrap; max-width: none; overflow: visible; cursor: pointer; font-family: inherit; }
+.topbar-version b { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 13.5px; white-space: nowrap; }
+.topbar-version:hover { filter: brightness(1.08); }
+.topbar-version.has-update { background: #f97316; border-color: #f97316; color: #fff; }

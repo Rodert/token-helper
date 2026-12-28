@@ -157,7 +157,7 @@ export default function App() {
       if (s.secretWarning) setSecretWarning(s.secretWarning);
       setVersion(await api.getVersion().catch(() => ""));
       setBuildInfo(await api.getBuildInfo().catch(() => null));
-      // 启动静默检查更新：有新版本时左上角版本徽标变橙色，点击打开下载页。
+      // 启动静默检查更新：有新版本时顶部版本号变橙色，点击打开下载页。
       if (new URLSearchParams(window.location.search).get("mockUpdate") === "1") {
         setUpdate({ current: "0.3.0", latest: "0.4.0", hasUpdate: true, url: "https://github.com/Rodert/token-helper/releases", message: "有新版本 v0.4.0（当前 v0.3.0），点击打开下载页" });
       } else {
@@ -617,12 +617,7 @@ export default function App() {
       <aside className="sidebar">
         <div className="brand">
           <img className="brand-mark" src={LOGO_DATA_URI} alt="token-helper logo" />
-          <div className="brand-text"><b>token-helper</b>{version ? (
-            <button type="button" onClick={onVersionBadge}
-              className={`brand-ver${update?.hasUpdate ? " has-update" : ""}`}
-              title={update?.hasUpdate ? `有新版本 v${update.latest}，点击更新` : "点击检查更新"}>
-              v{version}{update?.hasUpdate ? " ↑" : ""}
-            </button>) : null}<small>一键配置 AI 工具</small></div>
+          <div className="brand-text"><b>token-helper</b><small>一键配置 AI 工具</small></div>
         </div>
         {NAV.map((n) => (
           <button key={n.id} className={`nav-item ${active === n.id ? "active" : ""}`} onClick={() => goPage(n.id)}>
@@ -646,6 +641,12 @@ export default function App() {
 
       <div className="main" ref={mainRef}>
         <div className="topbar">
+          {version ? (
+            <button type="button" onClick={onVersionBadge}
+              className={`topbar-version${update?.hasUpdate ? " has-update" : ""}`}
+              title={update?.hasUpdate ? `有新版本 v${update.latest}，点击更新` : "当前详细版本号，点击检查更新"}>
+              版本 <b>v{version}</b>{update?.hasUpdate ? " ↑ 有新版本" : ""}
+            </button>) : null}
           <span className="chip"><span className={`dot ${account || apiKey.trim() ? "on" : ""}`} />{account ? <>已登录：<b>{account.username}</b></> : apiKey.trim() ? "已填 API Key" : "未登录"}</span>
           <span className="chip">默认模型：<b>{model.trim() || "未选择"}</b></span>
           <span className="chip">已配置工具：<b>{configuredCount} / {tools.length}</b></span>
@@ -885,7 +886,7 @@ export default function App() {
             </div>
             <div className="panel">
                 <h3>更新与关于</h3>
-                <p className="hint">有新版本时左上角版本徽标会变橙色，点击即可更新。窗口可拖动缩放，顶部按钮可最大化/全屏。配置写入前自动备份到 <code>~/.token-helper/backups</code>，恢复按钮回到修改前状态。</p>
+                <p className="hint">有新版本时顶部版本号会变橙色，点击即可更新。窗口可拖动缩放，顶部按钮可最大化/全屏。配置写入前自动备份到 <code>~/.token-helper/backups</code>，恢复按钮回到修改前状态。</p>
                 <p className="hint">构建信息：版本 <code>v{buildInfo?.version || version}</code> · commit <code>{buildInfo?.commit || "unknown"}</code> · 构建时间 <code>{buildInfo?.builtAt || "unknown"}</code></p>
             </div>
           </section>
