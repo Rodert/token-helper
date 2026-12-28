@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LOGO_DATA_URI } from "./logo";
 import { ToolLogoIcon } from "./icons";
-import { api, AccountInfo, BridgeStatus, ClaudeZhStatus, GrokDesktopStatus, GroupInfo, NodeInfo, PingResult, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo, ExchangeResult, BackupVersion, BuildInfo } from "./api";
+import { api, AccountInfo, BridgeStatus, ClaudeZhStatus, GrokDesktopStatus, GroupInfo, TestResult, TokenInfo, TokenUsageInfo, ToolStatus, UpdateInfo, ExchangeResult, BackupVersion, BuildInfo } from "./api";
 
 interface LogLine { time: string; text: string; ok: boolean }
 
@@ -35,6 +35,10 @@ const DEFAULT_TOOL_MODELS: Record<string, string> = {
   "deepseek-harness": "deepseek-flash",
   "workbuddy": "gpt-6.2-sol", "opencode": "gpt-6.2-sol", "cursor": "gpt-6.2-sol",
 };
+// 接入点固定（2026-12-28 用户定版）：接入页不展示节点选择，默认就接
+// 这个地址；想用第三方在设置「配置中心」手动改，改了才覆盖。
+const FIXED_BASE = "https://ai.silicogrove.com";
+const OLD_NODE_BASES = ["https://ai.chongplus.plus", "https://api.chongplus.plus"];
 const toolModelOf = (toolModels: Record<string, string>, id: string) =>
   toolModels[id] || DEFAULT_TOOL_MODELS[id] || "gpt-6.2-sol";
 
@@ -46,16 +50,12 @@ function runtimeCall(name: string) {
 
 export default function App() {
   const [tools, setTools] = useState<ToolStatus[]>([]);
-  const [nodes, setNodes] = useState<NodeInfo[]>([]);
-  const [baseUrl, setBaseUrl] = useState("");
-  const [customUrl, setCustomUrl] = useState("");
-  const [useCustom, setUseCustom] = useState(false);
+  const [manualBase, setManualBase] = useState(""); // 设置配置中心手动改的第三方地址，空=固定接入点
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [model, setModel] = useState("gpt-6.2-sol");
   const [toolModels, setToolModels] = useState<Record<string, string>>({ ...DEFAULT_TOOL_MODELS });
   const [models, setModels] = useState<string[]>([]);
-  const [pings, setPings] = useState<Record<string, PingResult>>({});
   const [busy, setBusy] = useState("");
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [bridge, setBridge] = useState<BridgeStatus | null>(null);
@@ -77,9 +77,8 @@ export default function App() {
   const [copied, setCopied] = useState("");
   const [openPanel, setOpenPanel] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
-  const [configOpen, setConfigOpen] = useState(false); // 配置中心默认折叠
+  const [toolGroups, setToolGroups] = useState<Record<string, string>>({});
   const [toolKeysMasked, setToolKeysMasked] = useState<Record<string, string>>({});
-  const [toolKeyOpen, setToolKeyOpen] = useState("");
   const [historyOpen, setHistoryOpen] = useState("");
   const [histories, setHistories] = useState<Record<string, BackupVersion[]>>({});
   const [toolKeyInput, setToolKeyInput] = useState<Record<string, string>>({});
@@ -117,12 +116,12 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      const [ns, s] = await Promise.all([api.getNodes(), api.getSettings()]);
-      setNodes(ns);
-      if (s.baseUrl) {
-        if (ns.some((n) => n.baseUrl === s.baseUrl)) setBaseUrl(s.baseUrl);
-        else { setUseCustom(true); setCustomUrl(s.baseUrl); }
-      } else if (ns.length > 0) setBaseUrl(ns[0].baseUrl);
+      const s = await api.getSettings();
+      // 旧版存的节点地址不算手动配置：接入点固定，手动改过的第三方才保留。
+      if (s.baseUrl && s.baseUrl !== FIXED_BASE && !OLD_NODE_BASES.includes(s.baseUrl)) {
+        setManualBase(s.baseUrl);
+      }
+      setToolGroups(s.toolGroups || {});
       setApiKey(s.apiKey || "");
       setModel(s.model || "gpt-6.2-sol");
       setToolModels({ ...DEFAULT_TOOL_MODELS, ...(s.toolModels || {}) });
@@ -144,6 +143,12 @@ export default function App() {
       setBridge(await api.bridgeStatus().catch(() => null));
       setGrokDesktop(await api.grokDesktopStatus().catch(() => null));
       setClaudeZh(await api.claudeZhStatus().catch(() => null));
+      if (new URLSearchParams(window.location.search).get("mockAccount") === "1") {
+        setAccount({ userId: 7, username: "demo", quota: 1000000, usedQuota: 500000, quotaPerUnit: 500000, balanceUsd: 2, balance: 14, used: 7, currencySymbol: "¥", displayType: "CNY" });
+        setGroups([{ name: "default", ratio: 1, description: "默认" }, { name: "codex-pro", ratio: 1.5, description: "高速" }, { name: "claude-max", ratio: 2, description: "Claude" }]);
+        setToolGroups({ "claude-code": "claude-max", "codex": "codex-pro" });
+        setToolKeysMasked({ "claude-code": "sk-g••••1234", "codex": "sk-g••••5678" });
+      }
       api.accountSelf().then(async (info) => {
         setAccount(info);
         setTokens(await api.listTokens().catch(() => []));
@@ -155,7 +160,7 @@ export default function App() {
           setAuthWaiting(false);
           setApiKey(r.apiKey);
           if (r.model) setModel(r.model);
-          if (r.baseUrl && ns.some((n) => n.baseUrl === r.baseUrl)) { setUseCustom(false); setBaseUrl(r.baseUrl); }
+          if (r.baseUrl && r.baseUrl !== FIXED_BASE && !OLD_NODE_BASES.includes(r.baseUrl)) setManualBase(r.baseUrl);
           if (r.account) {
             setAccount(r.account);
             const [ts, gs] = await Promise.all([
@@ -183,13 +188,14 @@ export default function App() {
     mainRef.current?.scrollTo({ top: 0 });
   };
 
-  const effectiveBase = useCustom ? customUrl.trim() : baseUrl;
+  const effectiveBase = manualBase.trim() || FIXED_BASE;
   const customDomain = useMemo(() => {
-    if (!useCustom || !effectiveBase) return "";
-    try { return new URL(effectiveBase).host; } catch { return effectiveBase; }
-  }, [useCustom, effectiveBase]);
-  const nodeName = useCustom ? "自定义节点" : (nodes.find((n) => n.baseUrl === baseUrl)?.name || "未选择");
-  const ready = effectiveBase !== "" && apiKey.trim() !== "" && model.trim() !== "";
+    if (!manualBase.trim()) return "";
+    try { return new URL(manualBase.trim()).host; } catch { return manualBase.trim(); }
+  }, [manualBase]);
+  const ready = apiKey.trim() !== "" && model.trim() !== "";
+  // 每工具就绪：有专属 Key（选分组自动建/手动填）或通用 Key 即可一键配置。
+  const toolReady = (t: ToolStatus) => model.trim() !== "" && (!!toolKeysMasked[t.id] || apiKey.trim() !== "");
   const configuredCount = tools.filter((t) => t.configured).length;
   
   const run = async (key: string, fn: () => Promise<void>) => {
@@ -205,14 +211,6 @@ export default function App() {
     } catch { log("复制失败，请手动选中复制", false); }
   };
 
-  const pingAll = () => run("ping", async () => {
-    const targets = [...nodes.map((n) => n.baseUrl), ...(useCustom && customUrl.trim() ? [customUrl.trim()] : [])];
-    for (const t of targets) {
-      const r = await api.pingNode(t);
-      setPings((p) => ({ ...p, [t]: r }));
-      log(r.reachable ? `${t} 可达，${r.latencyMs}ms` : `${t} 不可达：${r.error || r.status}`, r.reachable);
-    }
-  });
 
   const fetchModelsWith = useCallback(async (key: string, base: string) => {
     lastFetchRef.current = base + "|" + key;
@@ -348,7 +346,7 @@ export default function App() {
       const r = st.result;
       setApiKey(r.apiKey);
       if (r.model) setModel(r.model);
-      if (r.baseUrl && nodes.some((n) => n.baseUrl === r.baseUrl)) { setUseCustom(false); setBaseUrl(r.baseUrl); }
+      if (r.baseUrl && r.baseUrl !== FIXED_BASE && !OLD_NODE_BASES.includes(r.baseUrl)) setManualBase(r.baseUrl);
       if (r.account) {
         setAccount(r.account);
         const [ts, gs] = await Promise.all([
@@ -385,6 +383,20 @@ export default function App() {
     }
   });
 
+  // 选分组自动建 Key（2026-12-28 用户定版）：授权登录后每卡选分组，
+  // 自动创建/复用该工具专属令牌 Key，用户不用自己填 Key。
+  const ensureGroupKey = (tool: ToolStatus, group: string) => run("groupkey-" + tool.id, async () => {
+    const r = await api.ensureToolGroupKey(tool.id, group);
+    setToolGroups((prev) => ({ ...prev, [tool.id]: group }));
+    setToolKeysMasked((prev) => ({ ...prev, [tool.id]: r.keyMasked }));
+    setTokens(await api.listTokens().catch(() => tokens));
+    log(`${tool.name} 已选分组「${group || "默认"}」，${r.created ? "已自动创建" : "已复用"}专属 Key（${r.keyMasked}），点一键配置即可`);
+    if (models.length === 0) {
+      const key = await api.fetchTokenKey(r.tokenId).catch(() => "");
+      if (key) await fetchModelsWith(key, effectiveBase).catch(() => undefined);
+    }
+  });
+
   const newToken = () => run("new-token", async () => {
     const key = await api.createToken("token-helper");
     setApiKey(key);
@@ -404,7 +416,9 @@ export default function App() {
           <div className="card-title"><b>{t.name}</b>
             <small>{TOOL_DESC[t.id] || t.note || ""}</small></div>
           <div className="badges">
-            {toolKeysMasked[t.id] && <span className="badge tool-key-badge" title={`专属 Key ${toolKeysMasked[t.id]}`}>🔑 专属 Key</span>}
+            {toolGroups[t.id] !== undefined && toolKeysMasked[t.id]
+              ? <span className="badge tool-key-badge" title={`分组 ${toolGroups[t.id] || "默认"} · 专属 Key ${toolKeysMasked[t.id]}`}>🔑 {toolGroups[t.id] || "默认分组"}</span>
+              : toolKeysMasked[t.id] && <span className="badge tool-key-badge" title={`专属 Key ${toolKeysMasked[t.id]}`}>🔑 专属 Key</span>}
             {t.configured
                 ? <span className="badge ok">● {tests[t.id]?.ok ? "已配置 · 连通正常" : "已配置"}</span>
                 : t.installed
@@ -415,6 +429,22 @@ export default function App() {
         {t.configured && <p className="meta">{t.currentBase} · {t.currentModel}</p>}
         {t.note && <p className="hint">{t.note}</p>}
         {tr && <div className={`test-result ${tr.ok ? "ok" : "bad"}`}>{tr.ok ? "✓ " : "✗ "}{tr.message}{tr.ttftMs > 0 ? `（首包 ${tr.ttftMs}ms）` : ""}</div>}
+        {t.canApply && account && (
+          <div className="row" style={{ marginTop: 8 }}>
+            <span className="hint" style={{ whiteSpace: "nowrap" }}>分组</span>
+            <select className="input grow" value={toolGroups[t.id] ?? "__none__"}
+              disabled={busy !== "" || groups.length === 0}
+              title="选择平台分组，自动为该工具创建专属 API Key"
+              onChange={(e) => ensureGroupKey(t, e.target.value)}>
+              <option value="__none__" disabled>选分组自动建 Key</option>
+              <option value="">默认分组</option>
+              {groups.filter((g) => g.name !== "").map((g) => (
+                <option key={g.name} value={g.name}>{g.name}{g.ratio ? ` ×${g.ratio}` : ""}{g.description ? ` · ${g.description}` : ""}</option>
+              ))}
+              {toolGroups[t.id] && !groups.some((g) => g.name === toolGroups[t.id]) && <option value={toolGroups[t.id]}>{toolGroups[t.id]}</option>}
+            </select>
+          </div>
+        )}
         {t.canApply && (
           <div className="row" style={{ marginTop: 8 }}>
             <span className="hint" style={{ whiteSpace: "nowrap" }}>模型</span>
@@ -433,16 +463,13 @@ export default function App() {
         )}
         {t.canApply && (
           <div className="actions">
-            <button className={`btn ${t.configured ? "reapply" : "primary"}`} disabled={!ready || busy !== ""} onClick={() => apply(t)}>
+            <button className={`btn ${t.configured ? "reapply" : "primary"}`} disabled={!toolReady(t) || busy !== ""} onClick={() => apply(t)}>
               {busy === "apply-" + t.id ? "配置中…" : t.configured ? "重新配置" : "一键配置"}
             </button>
-            <button className="btn" disabled={!ready || busy !== ""} onClick={() => test(t)}>
+            <button className="btn" disabled={!toolReady(t) || busy !== ""} onClick={() => test(t)}>
               {busy === "test-" + t.id ? "测试中…" : "测试连通"}
             </button>
             <button className="btn ghost danger" disabled={(t.id !== "cursor" && !t.hasBackup) || busy !== ""} onClick={() => restore(t)}>{t.configured || t.id === "cursor" ? "恢复原样" : "恢复"}</button>
-            <button className="btn ghost" onClick={() => setToolKeyOpen(toolKeyOpen === t.id ? "" : t.id)}>
-              {toolKeyOpen === t.id ? "收起 Key" : "专属 Key"}
-            </button>
             <button className="btn ghost" onClick={() => toggleHistory(t)}>
               {historyOpen === t.id ? "收起备份" : "备份历史"}
             </button>
@@ -464,27 +491,6 @@ export default function App() {
                   <button className="btn ghost" disabled={busy !== ""} onClick={() => restoreVersion(t, v)}>恢复此版</button>
                 </div>
               ))}
-          </div>
-        )}
-        {toolKeyOpen === t.id && (
-          <div className="card-panel">
-            <p className="hint">
-              {toolKeysMasked[t.id]
-                ? <>已设专属 Key：<code>{toolKeysMasked[t.id]}</code>，一键配置/测试/拉模型用专属 Key。</>
-                : "未设专属 Key，使用顶部通用 API Key。各平台 Key 不同时可在这里单独填。"}
-            </p>
-            <div className="row">
-              <input className="input grow" type="password" autoComplete="off"
-                placeholder={toolKeysMasked[t.id] ? "输入新 Key 替换专属 Key" : "专属 API Key（sk-...）"}
-                value={toolKeyInput[t.id] || ""}
-                onChange={(e) => setToolKeyInput((p) => ({ ...p, [t.id]: e.target.value }))} />
-              <button className="btn small primary" disabled={busy !== "" || !(toolKeyInput[t.id] || "").trim()}
-                onClick={() => saveToolKey(t)}>保存</button>
-              {toolKeysMasked[t.id] && (
-                <button className="btn small ghost danger" disabled={busy !== ""}
-                  onClick={() => saveToolKey(t, true)}>清除</button>
-              )}
-            </div>
           </div>
         )}
         {t.id === "cursor" && openPanel === t.id && grokPanel()}
@@ -512,8 +518,9 @@ export default function App() {
     await api.saveToolKey(tool.id, key);
     const s = await api.getSettings();
     setToolKeysMasked(s.toolKeysMasked || {});
+    setToolGroups(s.toolGroups || {});
     setToolKeyInput((p) => ({ ...p, [tool.id]: "" }));
-    log(clear ? `${tool.name} 专属 Key 已清除，改用顶部通用 Key`
+    log(clear ? `${tool.name} 专属 Key 已清除，改用通用 Key`
       : `${tool.name} 专属 Key 已保存（钥匙串存储），一键配置/测试将用专属 Key`);
     if (!clear && key && effectiveBase) {
       await fetchModelsWith(key, effectiveBase).catch(() => undefined);
@@ -564,16 +571,16 @@ export default function App() {
               <button className="icon-btn" aria-label="关闭帮助" onClick={() => setHelpOpen(false)}>✕</button></div>
             <h4>使用步骤</h4>
             <ol className="guide">
-              <li>在「接入」选节点（高速节点 / 主节点），粘贴 Key，或点左下角「浏览器授权登录」跳网页确认后自动拿 Key。</li>
-              <li>选模型（可先拉取模型列表），需要时点「全部测速」看节点延迟。</li>
-              <li>在「接入」对要用的工具点「一键配置」，重启该工具后生效；可点「测试连通」验证。</li>
+              <li>点左下角「浏览器授权登录」跳网页确认，登录后不用填 Key。</li>
+              <li>在「接入」每张工具卡选分组，自动创建该工具的专属 API Key。</li>
+              <li>点「一键配置」，重启该工具后生效；可点「测试连通」验证。想手动填 Key 或改第三方地址，去设置「配置中心」。</li>
               <li>配置错了点「恢复」，回到配置前的原始状态。</li>
             </ol>
             <h4>常见问题</h4>
-            <p className="hint"><b>一键配置按钮是灰的？</b>先选好节点、填好 Key 和模型。</p>
+            <p className="hint"><b>一键配置按钮是灰的？</b>先授权登录并在卡片选分组自动建 Key，或在设置「配置中心」手动填 Key。</p>
             <p className="hint"><b>登录失败？</b>账号区只用浏览器授权登录，不用填用户名和密码；浏览器未登录时先在网页登录（验证码/两步验证也在网页完成），仍失败可粘贴 Key。</p>
             <p className="hint"><b>Grok Build（原 Cursor）桌面版怎么用？</b>一键配置默认开启本地桥并修补桌面版，免费/未登录也能用，重启客户端选模型即可；出现「已切换到其他服务器」拦截时，完全退出客户端后点「恢复原样」回到官方。本地桥可在卡片面板手动关。</p>
-            <p className="hint"><b>切换分组？</b>左下角进账号区，令牌行下拉切换分组（Codex 多分组在此切换）。</p>
+            <p className="hint"><b>切换分组？</b>直接在工具卡的分组下拉里换，专属 Key 自动跟随新分组。</p>
             <p className="hint">更多排查见<a href="https://github.com/Rodert/token-helper/blob/main/docs/%E8%B0%83%E8%AF%95%E6%8C%87%E5%8D%97.md" target="_blank" rel="noreferrer">调试指南</a>。</p>
           </div>
         </div>
@@ -610,7 +617,7 @@ export default function App() {
 
       <div className="main" ref={mainRef}>
         <div className="topbar">
-          <span className="chip"><span className={`dot ${effectiveBase ? "on" : ""}`} />当前节点：<b>{nodeName}{pings[effectiveBase]?.reachable ? ` (${pings[effectiveBase].latencyMs}ms)` : ""}</b></span>
+          <span className="chip"><span className={`dot ${account || apiKey.trim() ? "on" : ""}`} />{account ? <>已登录：<b>{account.username}</b></> : apiKey.trim() ? "已填 API Key" : "未登录"}</span>
           <span className="chip">默认模型：<b>{model.trim() || "未选择"}</b></span>
           <span className="chip">已配置工具：<b>{configuredCount} / {tools.length}</b></span>
           <span className="spacer" />
@@ -627,83 +634,25 @@ export default function App() {
 
           {active === "start" && (<>
           <section id="start">
-            <div className="section-head start-head"><div><h2>开始</h2><p>一键配置 API 节点、Key 与默认模型，然后注入本地 AI 工具</p></div><span className="spacer" />
-              <button className="btn small" onClick={pingAll} disabled={busy !== ""}>{busy === "ping" ? "测速中…" : "⚡ 全部测速"}</button>
+            <div className="section-head start-head"><div><h2>接入</h2><p>{account
+              ? "每张卡选分组，自动创建该工具的专属 API Key，再点一键配置，不用自己填 Key"
+              : "浏览器授权登录后，每张卡选分组自动建 Key；也可以在设置「配置中心」手动填 API Key"}</p></div>
             </div>
-            <div className="panel config-center">
-              <button type="button" className="config-toggle" onClick={() => setConfigOpen(!configOpen)}
-                aria-expanded={configOpen} title={configOpen ? "折叠配置中心" : "展开选择节点与模型"}>
-                <h3>配置中心</h3>
-                <span className="config-summary">当前节点：<b>{nodeName}</b>{effectiveBase ? `（${effectiveBase.replace(/^https?:\/\//, "")}）` : ""} · 默认模型：<b>{model.trim() || "未选择"}</b></span>
-                <span className="config-chevron" aria-hidden>{configOpen ? "▾ 收起" : "▸ 展开选择节点"}</span>
-              </button>
-              {configOpen && (
-                <>
-              <label className="field step-label">1. 选择 API 节点</label>
-              <div className="nodes">
-                {nodes.map((n) => (
-                  <button key={n.baseUrl} className={`node ${!useCustom && baseUrl === n.baseUrl ? "selected" : ""}`}
-                    onClick={() => { setUseCustom(false); setBaseUrl(n.baseUrl); }}>
-                    <span className="node-top"><b>{n.name}</b>
-                      {pings[n.baseUrl] && <span className={`ping ${pings[n.baseUrl].reachable ? "ok" : "bad"}`}>
-                        ● {pings[n.baseUrl].reachable ? `${pings[n.baseUrl].latencyMs}ms${n.name === "高速节点" ? " (推荐)" : ""}` : "不可达"}</span>}
-                    </span>
-                    <code>{n.baseUrl.replace(/^https?:\/\//, "")}</code>
-                  </button>
-                ))}
-                <button className={`node ${useCustom ? "selected" : ""}`} onClick={() => setUseCustom(true)}>
-                  <span className="node-top"><b>自定义第三方 API</b></span>
-                  <code>填入 OpenAI / Anthropic 兼容地址…</code>
-                </button>
-              </div>
-              {useCustom && (
-                <>
-                  <input className="input" placeholder="https://your-api.example.com" value={customUrl}
-                    onChange={(e) => setCustomUrl(e.target.value)} />
-                  {customDomain && <div className="warn-box">注意：你的 API Key 将发送到第三方域名 <b>{customDomain}</b>，请确认这是你信任的服务商。</div>}
-                </>
-              )}
-                </>
-              )}
-              <div className="two-col" style={{ marginTop: 6 }}>
-                <div>
-                  <label className="field step-label">2. API Key</label>
-                  <div className="row">
-                    <input className="input grow" type={showKey ? "text" : "password"} placeholder="sk-..."
-                      value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" />
-                    <button className="btn" onClick={() => setShowKey(!showKey)}>{showKey ? "隐藏" : "显示"}</button>
-                  </div>
-                  <p className="hint key-links">🔑 <button className="link-btn" onClick={() => goPage("account")}>账号登录自动取数</button> · 网页一键唤起 (DeepLink)</p>
+            {!account && !apiKey.trim() && (
+              <div className="panel">
+                <div className="row">
+                  <button className="btn primary" onClick={() => goPage("account")}>🌐 浏览器授权登录</button>
+                  <button className="btn" onClick={() => goPage("settings")}>手动填 API Key（配置中心）</button>
                 </div>
-                {configOpen && (
-                <div>
-                  <label className="field step-label">3. 默认模型 &amp; 测试</label>
-                  <div className="row">
-                    {models.length > 0 ? (
-                      <select className="input grow" value={model} onChange={(e) => setModel(e.target.value)}>
-                        {models.map((m) => <option key={m} value={m}>{m}</option>)}
-                      </select>
-                    ) : (
-                      <input className="input grow" placeholder="模型名，如 gpt-6.2-sol"
-                        value={model} onChange={(e) => setModel(e.target.value)} />
-                    )}
-                    <button className="btn conn-btn" onClick={connectivityTest} disabled={busy !== "" || !ready}>
-                      {busy === "conn" ? "测试中…" : "⚡ 连通性测试"}
-                    </button>
-                  </div>
-                  {modelsHint && <p className="hint">{modelsHint}</p>}
-                  {connTest && <p className={`conn-result ${connTest.ok ? "ok" : "bad"}`}>
-                    {connTest.ok ? `✓ 连通正常（流式测试通过${connTest.ttftMs > 0 ? ` · 延迟 ${connTest.ttftMs}ms` : ""}）` : `✗ ${connTest.message}`}
-                  </p>}
-                </div>
-                )}
+                <p className="hint">登录后不用填 Key：每个工具选个分组就自动创建专属 Key。</p>
               </div>
-            </div>
+            )}
+            {modelsHint && <p className="hint">{modelsHint}</p>}
           </section>
 
           <section id="tools">
             <div className="section-head"><h2>平台接入一键配置 ({tools.length || 8})</h2>
-              <p>{ready ? "点一键配置写入，重启对应工具后生效" : "先选好节点、填好 Key 和模型，按钮才会启用"}</p>
+              <p>{account ? "选分组自动建 Key，点一键配置写入，重启对应工具后生效" : "点一键配置写入，重启对应工具后生效"}</p>
               <span className="spacer" />
               <button className="btn small" onClick={refreshTools} disabled={busy !== ""}>重新探测</button>
             </div>
@@ -847,6 +796,64 @@ export default function App() {
           {active === "settings" && (
           <section id="settings">
             <div className="section-head"><h2>设置</h2></div>
+            <div className="panel">
+                <h3>配置中心</h3>
+                <p className="hint">手动配置统一放这里：接入地址、通用 API Key、每工具专属 Key。授权登录后在「接入」选分组自动建 Key 的用户不用改这里。</p>
+                <label className="field step-label">接入地址（第三方）</label>
+                <div className="row">
+                  <input className="input grow" placeholder="留空使用默认接入；填第三方地址则改用第三方，如 https://your-api.example.com"
+                    value={manualBase} onChange={(e) => setManualBase(e.target.value)} />
+                  <button className="btn" disabled={busy !== ""} onClick={() => run("save-manual", async () => {
+                    await api.saveSettings(effectiveBase, apiKey.trim(), model.trim());
+                    log(manualBase.trim() ? `接入地址已改为第三方 ${manualBase.trim()}` : "已恢复默认接入");
+                  })}>保存</button>
+                </div>
+                {customDomain && <div className="warn-box">注意：你的 API Key 将发送到第三方域名 <b>{customDomain}</b>，请确认这是你信任的服务商。</div>}
+                <label className="field step-label">通用 API Key</label>
+                <div className="row">
+                  <input className="input grow" type={showKey ? "text" : "password"} placeholder="sk-..."
+                    value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" />
+                  <button className="btn" onClick={() => setShowKey(!showKey)}>{showKey ? "隐藏" : "显示"}</button>
+                  <button className="btn primary" disabled={busy !== ""} onClick={() => run("save-key", async () => {
+                    await api.saveSettings(effectiveBase, apiKey.trim(), model.trim());
+                    log("通用 API Key 已保存（钥匙串存储）");
+                  })}>保存</button>
+                </div>
+                <label className="field step-label">默认模型 &amp; 测试</label>
+                <div className="row">
+                  {models.length > 0 ? (
+                    <select className="input grow" value={model} onChange={(e) => setModel(e.target.value)}>
+                      {models.map((m) => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                  ) : (
+                    <input className="input grow" placeholder="模型名，如 gpt-6.2-sol"
+                      value={model} onChange={(e) => setModel(e.target.value)} />
+                  )}
+                  <button className="btn conn-btn" onClick={connectivityTest} disabled={busy !== "" || !ready}>
+                    {busy === "conn" ? "测试中…" : "⚡ 连通性测试"}
+                  </button>
+                </div>
+                {connTest && <p className={`conn-result ${connTest.ok ? "ok" : "bad"}`}>
+                  {connTest.ok ? `✓ 连通正常（流式测试通过${connTest.ttftMs > 0 ? ` · 延迟 ${connTest.ttftMs}ms` : ""}）` : `✗ ${connTest.message}`}
+                </p>}
+                <label className="field step-label">每工具专属 API Key</label>
+                <p className="hint">没填的工具用上面的通用 Key；授权登录选分组自动建的 Key 也显示在这里，可手动替换或清除。</p>
+                {tools.map((t) => (
+                  <div className="row" key={t.id} style={{ marginTop: 6 }}>
+                    <span className="hint" style={{ minWidth: 150 }}>{t.name}{toolKeysMasked[t.id] ? ` · ${toolKeysMasked[t.id]}` : ""}</span>
+                    <input className="input grow" type="password" autoComplete="off"
+                      placeholder={toolKeysMasked[t.id] ? "输入新 Key 替换" : "专属 API Key（sk-...）"}
+                      value={toolKeyInput[t.id] || ""}
+                      onChange={(e) => setToolKeyInput((prev) => ({ ...prev, [t.id]: e.target.value }))} />
+                    <button className="btn small primary" disabled={busy !== "" || !(toolKeyInput[t.id] || "").trim()}
+                      onClick={() => saveToolKey(t)}>保存</button>
+                    {toolKeysMasked[t.id] && (
+                      <button className="btn small ghost danger" disabled={busy !== ""}
+                        onClick={() => saveToolKey(t, true)}>清除</button>
+                    )}
+                  </div>
+                ))}
+            </div>
             <div className="panel">
                 <h3>更新与关于</h3>
                 <p className="hint">有新版本时左上角版本徽标会变橙色，点击即可更新。窗口可拖动缩放，顶部按钮可最大化/全屏。配置写入前自动备份到 <code>~/.token-helper/backups</code>，恢复按钮回到修改前状态。</p>

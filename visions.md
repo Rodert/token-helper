@@ -37,6 +37,7 @@
 | 2026-12-27 | 对外英文 | commit message、README、Release 说明等对外文案用英文；内部文档 develop.md/visions.md/AGENTS.md 中文保留。历史中文 commit 不改写，本轮逐文件英文 commit 强更新一版 |
 
 ## 变更记录
+- 2026-12-28 本条提交：选分组自动建 Key + 接入点固定（用户定版）——授权登录后每卡选平台分组自动创建/复用该工具专属令牌 Key（名 token-helper-<工具>、换组切换不重复创建、分组/令牌 ID 持久化），不用用户填 Key；手动配置统一移设置页「配置中心」（第三方接入地址/通用 Key/默认模型测试/每工具专属 Key）；接入点固定 https://ai.silicogrove.com、接入页不展示节点选择（旧 chongplus 节点存值失效、远程 nodes 下发默认关）；未登录粘贴 Key 保留。
 - 2026-12-28 本条提交：汉化混合兜底（对比 javaht 白名单式与 good9527 合并 en-US 式后采用两者结合）：中文同时合并进 en-US.json/dynamic，白名单未命中不判失败、界面仍中文，还原逐字恢复原 en-US。
 - 2026-12-28 本条提交：账号区简化——只留浏览器授权登录主按钮+平台地址（默认 https://ai.silicogrove.com），去掉用户名/密码输入与密码登录入口（浏览器已有登录态，未登录授权页引导网页登录；后端接口保留不用）；帮助文案与 develop/服务端对接同步。
 - 2026-12-28 本条提交：浏览器授权识别登录态修复（真机：已登录仍显示未登录、confirm 401、请求只有 new_api_has_session=1）——现行 New API 登录态为内存 Bearer + HttpOnly refresh cookie（Path=/api/user/auth），授权页同源 POST /api/user/auth/refresh 换 access token 传 confirm，服务端 Bearer 复核 /api/user/self 并把 access_token 随会话兑换给应用查余额/分组，旧 cookie 方式兼容；部署文档补「更新小服务」照抄命令（服务端变更须在用户服务器重新部署）。

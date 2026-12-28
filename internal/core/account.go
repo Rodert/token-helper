@@ -18,8 +18,8 @@ import (
 //   POST /api/user/login        {username,password} → data{id,username,quota,used_quota} + 会话 Cookie
 //   GET  /api/user/self         → 当前用户信息/余额
 //   GET  /api/status            → quota_per_unit + quota_display_type/币种（余额与累计已用换算）
- //   GET  /api/user/self/groups  → 当前用户可用分组（含倍率/描述）
- //   PUT  /api/token/            → 更新令牌（切换分组，须带完整字段）
+//   GET  /api/user/self/groups  → 当前用户可用分组（含倍率/描述）
+//   PUT  /api/token/            → 更新令牌（切换分组，须带完整字段）
 //   GET  /api/token/?p=0&size=100 → 令牌列表（key 可能脱敏）
 //   POST /api/token/:id/key     → 取令牌明文 Key（新版）
 //   POST /api/token/            → 创建令牌
@@ -206,12 +206,12 @@ func (c *AccountClient) self(ctx context.Context) (*AccountInfo, error) {
 	info := &AccountInfo{UserID: data.ID, Username: data.Username, Quota: data.Quota, UsedQuota: data.UsedQuota, QuotaPerUnit: 500000, CurrencySymbol: "$", DisplayType: "USD"}
 	if env2, _, err := c.do(ctx, http.MethodGet, "/api/status", nil); err == nil && env2.Success {
 		var st struct {
-			QuotaPerUnit             int64   `json:"quota_per_unit"`
-			QuotaDisplayType         string  `json:"quota_display_type"`
-			CustomCurrencySymbol     string  `json:"custom_currency_symbol"`
-			CustomCurrencyExchange   float64 `json:"custom_currency_exchange_rate"`
-			USDExchangeRate          float64 `json:"usd_exchange_rate"`
-			Currency                 string  `json:"currency"`
+			QuotaPerUnit           int64   `json:"quota_per_unit"`
+			QuotaDisplayType       string  `json:"quota_display_type"`
+			CustomCurrencySymbol   string  `json:"custom_currency_symbol"`
+			CustomCurrencyExchange float64 `json:"custom_currency_exchange_rate"`
+			USDExchangeRate        float64 `json:"usd_exchange_rate"`
+			Currency               string  `json:"currency"`
 		}
 		if json.Unmarshal(env2.Data, &st) == nil {
 			if st.QuotaPerUnit > 0 {
@@ -673,4 +673,101 @@ func TokenUsage(ctx context.Context, baseURL, apiKey string) (*TokenUsageInfo, e
 	info.Balance = float64(avail) / float64(info.QuotaPerUnit) * rate
 	info.Used = float64(used) / float64(info.QuotaPerUnit) * rate
 	return info, nil
+}
+
+// ToolGroupKeyResult 是「选分组自动建 Key」的结果（不含明文 Key，
+// 明文只存钥匙串并由一键配置内部取用，界面只见脱敏标识）。
+type ToolGroupKeyResult struct {
+	Tool      string `json:"tool"`
+	Group     string `json:"group"`
+	TokenID   int64  `json:"tokenId"`
+	TokenName string `json:"tokenName"`
+	KeyMasked string `json:"keyMasked"`
+	Created   bool   `json:"created"` // true=本次新建令牌，false=复用已有专属令牌
+}
+
+// toolTokenName 每工具专属令牌名，平台令牌列表里可辨认来源。
+func toolTokenName(tool ToolID) string { return "token-helper-" + string(tool) }
+
+// EnsureToolGroupKey 授权登录后选分组自动建 Key（2026-12-28 用户定版）：
+// 每张工具卡选平台分组，自动为该工具创建/复用专属令牌并把 Key 存为
+// 该工具专属 Key，用户不用自己填 Key。已有专属令牌时复用（分组不同
+// 则切换分组），不重复创建；分组选择与令牌 ID 持久化，重启可追溯。
+func (e *Engine) EnsureToolGroupKey(ctx context.Context, tool ToolID, group string) (*ToolGroupKeyResult, error) {
+	valid := false
+	for _, d := range toolDefs {
+		if d.id == tool {
+			valid = true
+		}
+	}
+	if !valid {
+		return nil, errUnknownTool(tool)
+	}
+	group = strings.TrimSpace(group)
+	s, _ := e.LoadSettings()
+	tokens, err := e.ListTokens(ctx)
+	if err != nil {
+		return nil, err
+	}
+	name := toolTokenName(tool)
+	var found *TokenInfo
+	for i := range tokens {
+		t := &tokens[i]
+		if t.Status != 1 {
+			continue
+		}
+		if s.ToolTokenIDs[string(tool)] == t.ID || t.Name == name {
+			if found == nil || t.ID > found.ID {
+				found = t
+			}
+		}
+	}
+	created := false
+	if found == nil {
+		if _, err := e.CreateTokenInGroup(ctx, name, group); err != nil {
+			return nil, err
+		}
+		created = true
+		tokens, err = e.ListTokens(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for i := range tokens {
+			if tokens[i].Name == name && tokens[i].Status == 1 &&
+				(found == nil || tokens[i].ID > found.ID) {
+				found = &tokens[i]
+			}
+		}
+		if found == nil {
+			return nil, fmt.Errorf("令牌已创建但未在列表中找到，请刷新后重试")
+		}
+	} else if found.Group != group {
+		if err := e.SwitchTokenGroup(ctx, found.ID, group); err != nil {
+			return nil, err
+		}
+		found.Group = group
+	}
+	key, err := e.FetchTokenKey(ctx, found.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.SaveToolKey(tool, key); err != nil {
+		return nil, err
+	}
+	s, _ = e.LoadSettings()
+	if s.ToolGroups == nil {
+		s.ToolGroups = map[string]string{}
+	}
+	if s.ToolTokenIDs == nil {
+		s.ToolTokenIDs = map[string]int64{}
+	}
+	s.ToolGroups[string(tool)] = group
+	s.ToolTokenIDs[string(tool)] = found.ID
+	if err := e.SaveSettings(s); err != nil {
+		return nil, err
+	}
+	return &ToolGroupKeyResult{
+		Tool: string(tool), Group: group, TokenID: found.ID,
+		TokenName: found.Name, KeyMasked: MaskAPIKey(key), Created: created,
+	}, nil
 }

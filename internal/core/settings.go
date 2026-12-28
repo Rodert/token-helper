@@ -32,6 +32,8 @@ type Settings struct {
 	BridgeToken       string            `json:"-"`                        // 本地桥实例令牌（内存传递，存钥匙串）
 	ToolKeys          map[string]string `json:"-"`                        // 各工具专属 API Key（内存传递，逐个存钥匙串）
 	ToolKeysMasked    map[string]string `json:"toolKeysMasked,omitempty"` // 专属 Key 脱敏展示（界面标识用）
+	ToolGroups        map[string]string `json:"toolGroups,omitempty"`     // 每工具所选平台分组（授权登录后选分组自动建 Key）
+	ToolTokenIDs      map[string]int64  `json:"toolTokenIds,omitempty"`   // 每工具专属令牌 ID（复用，不重复创建）
 }
 
 const (
@@ -173,6 +175,14 @@ func (e *Engine) SaveToolKey(tool ToolID, key string) error {
 		return errUnknownTool(tool)
 	}
 	e.secrets().set(secretToolKey(tool), strings.TrimSpace(key))
+	// 手动保存/清除专属 Key 后，分组自动建 Key 的记录不再代表当前 Key，
+	// 一并清除，避免界面误示分组来源（EnsureToolGroupKey 保存后会重新记录）。
+	if s, err := e.LoadSettings(); err == nil &&
+		(s.ToolGroups[string(tool)] != "" || s.ToolTokenIDs[string(tool)] != 0) {
+		delete(s.ToolGroups, string(tool))
+		delete(s.ToolTokenIDs, string(tool))
+		_ = e.SaveSettings(s)
+	}
 	return nil
 }
 

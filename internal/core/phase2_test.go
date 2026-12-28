@@ -457,11 +457,11 @@ func TestValidateNodes(t *testing.T) {
 func TestNodesOffAndRemoteDefault(t *testing.T) {
 	e := testEngine(t)
 	_ = e.SaveSettings(&Settings{NodesURL: "off"})
-	if got := e.Nodes(context.Background()); len(got) != 2 {
+	if got := e.Nodes(context.Background()); len(got) != 1 {
 		t.Fatalf("off 应回退内置: %v", got)
 	}
-	if !strings.Contains(RemoteNodesURL, "Rodert/token-helper/main/nodes.json") {
-		t.Fatalf("默认远程节点地址异常: %s", RemoteNodesURL)
+	if RemoteNodesURL != "" {
+		t.Fatalf("接入点固定后默认应关闭远程节点下发: %s", RemoteNodesURL)
 	}
 }
 

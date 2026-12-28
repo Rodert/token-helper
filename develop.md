@@ -75,7 +75,7 @@ token-helper 是用 [Wails v2](https://wails.io) 构建的桌面应用（Go 后�
 
 ## 预置节点与远程节点列表
 
-内置预置端点：`https://ai.chongplus.plus`（高速节点）与 `https://api.chongplus.plus`（主节点）。应用启动时从本仓库拉取 [`nodes.json`](nodes.json)（`https://raw.githubusercontent.com/Rodert/token-helper/main/nodes.json`），节点变更无需发新版；拉取结果经校验（仅 HTTPS、去重、数量上限），失败回退内置列表。远程地址可覆盖或关闭。界面始终可填自定义第三方端点。
+接入点固定 `https://ai.silicogrove.com`（2026-12-28 用户定版），接入页不展示节点选择；授权登录后每张工具卡选平台分组，自动创建/复用该工具专属令牌（`token-helper-<工具>`）作为专属 Key。手动配置在设置「配置中心」：第三方接入地址（改了才覆盖固定接入点）、通用 API Key、每工具专属 Key。远程 [`nodes.json`](nodes.json) 下发默认关闭，显式配置才开启。
 
 ## 本地开发
 

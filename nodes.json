@@ -1,4 +1,3 @@
 [
-  { "name": "高速节点", "baseUrl": "https://ai.chongplus.plus" },
-  { "name": "主节点", "baseUrl": "https://api.chongplus.plus" }
+  { "name": "默认接入", "baseUrl": "https://ai.silicogrove.com" }
 ]

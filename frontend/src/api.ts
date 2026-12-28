@@ -11,7 +11,7 @@ export interface NodeInfo { name: string; baseUrl: string; custom: boolean }
 export interface PingResult { baseUrl: string; reachable: boolean; latencyMs: number; status: number; error?: string }
 export interface TestResult { ok: boolean; status: number; ttftMs: number; protocol: string; message: string }
 export interface ApplyResult { tool: string; configPath: string; backupPath?: string; message: string }
-export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; authPath?: string; keepBridgeOnClose: boolean; bridgeEnabled?: boolean; toolKeysMasked?: Record<string, string>; toolModels?: Record<string, string>; secretBackend?: string; secretWarning?: string }
+export interface Settings { baseUrl: string; apiKey: string; model: string; nodesUrl?: string; platformUrl?: string; authPath?: string; keepBridgeOnClose: boolean; bridgeEnabled?: boolean; toolKeysMasked?: Record<string, string>; toolModels?: Record<string, string>; toolGroups?: Record<string, string>; secretBackend?: string; secretWarning?: string }
 export interface GrokDesktopStatus { installed: boolean; version: string; strategy: string; patched: boolean; backend: string; lastRequestAt: string; message: string }
 export interface BridgeStatus { running: boolean; port: number; baseUrl: string; upstream: string; model: string; token: string; message: string }
 export interface AccountInfo { userId: number; username: string; quota: number; usedQuota: number; quotaPerUnit: number; balanceUsd: number; balance: number; used: number; currencySymbol: string; displayType: string }
@@ -22,6 +22,7 @@ export interface TokenUsageInfo { name: string; balance: number; used: number; u
 export interface ExchangeResult { apiKey: string; baseUrl: string; model?: string; account?: AccountInfo }
 export interface BrowserLoginStart { url: string; platform: string }
 export interface BrowserLoginStatus { done: boolean; result?: ExchangeResult; error?: string }
+export interface ToolGroupKeyResult { tool: string; group: string; tokenId: number; tokenName: string; keyMasked: string; created: boolean }
 export interface ClaudeZhStatus { installed: boolean; applied: boolean; running: boolean; needsAppManagement: boolean; message: string }
 export interface BackupVersion { id: string; tool: string; operation: string; createdAt: string; files: string[] }
 
@@ -50,8 +51,7 @@ const demoTools: ToolStatus[] = [
 export const api = {
   getTools: () => call<ToolStatus[]>("GetTools", () => demoTools),
   getNodes: () => call<NodeInfo[]>("GetNodes", () => [
-    { name: "高速节点", baseUrl: "https://ai.chongplus.plus", custom: false },
-    { name: "主节点", baseUrl: "https://api.chongplus.plus", custom: false },
+    { name: "默认接入", baseUrl: "https://ai.silicogrove.com", custom: false },
   ]),
   pingNode: (baseUrl: string) =>
     call<PingResult>("PingNode", () => ({ baseUrl, reachable: false, latencyMs: 0, status: 0, error: "浏览器预览模式" }), baseUrl),
@@ -95,6 +95,7 @@ export const api = {
   listGroups: () => call<GroupInfo[]>("ListGroups", () => []),
   switchTokenGroup: (id: number, group: string) => call<void>("SwitchTokenGroup", () => { throw new Error("预览模式"); }, id, group),
   createTokenInGroup: (name: string, group: string) => call<string>("CreateTokenInGroup", () => { throw new Error("预览模式"); }, name, group),
+  ensureToolGroupKey: (tool: string, group: string) => call<ToolGroupKeyResult>("EnsureToolGroupKey", () => { throw new Error("预览模式"); }, tool, group),
   tokenUsage: (baseUrl: string, apiKey: string) =>
     call<TokenUsageInfo>("TokenUsage", () => { throw new Error("预览模式"); }, baseUrl, apiKey),
   handleDeeplink: (raw: string) => call<ExchangeResult>("HandleDeeplink", () => { throw new Error("预览模式"); }, raw),

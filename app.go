@@ -281,6 +281,11 @@ func (a *App) SwitchTokenGroup(tokenID int64, group string) error {
 	return a.engine.SwitchTokenGroup(a.ctx, tokenID, group)
 }
 
+// EnsureToolGroupKey 选分组自动为工具创建/复用专属令牌 Key（不回明文）。
+func (a *App) EnsureToolGroupKey(tool, group string) (*core.ToolGroupKeyResult, error) {
+	return a.engine.EnsureToolGroupKey(a.ctx, core.ToolID(tool), group)
+}
+
 // CreateTokenInGroup 在指定分组创建令牌并返回明文 Key。
 func (a *App) CreateTokenInGroup(name, group string) (string, error) {
 	return a.engine.CreateTokenInGroup(a.ctx, name, group)

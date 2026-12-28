@@ -94,17 +94,19 @@ type Node struct {
 	Custom  bool   `json:"custom"`
 }
 
-// BuiltinNodes 是内置预置节点：默认接用户自己的 API。
+// DefaultBaseURL 是接入点固定地址（2026-12-28 用户定版）：接入页不展示
+// 节点选择，默认就接这个地址；想用第三方在设置「配置中心」手动改。
+const DefaultBaseURL = "https://ai.silicogrove.com"
+
+// BuiltinNodes 是内置预置节点：只有固定接入点一个。
 var BuiltinNodes = []Node{
-	{Name: "高速节点", BaseURL: "https://ai.chongplus.plus"},
-	{Name: "主节点", BaseURL: "https://api.chongplus.plus"},
+	{Name: "默认接入", BaseURL: DefaultBaseURL},
 }
 
-// RemoteNodesURL 是远程节点列表地址：默认从本仓库 main 分支的 nodes.json
-// 拉取，维护者改仓库文件即可更新节点；可通过设置或环境变量
-// TOKEN_HELPER_NODES_URL 覆盖，设为 "off" 关闭远程下发。
-// 拉取失败/校验不通过时一律回退内置列表，不影响使用。
-var RemoteNodesURL = "https://raw.githubusercontent.com/Rodert/token-helper/main/nodes.json"
+// RemoteNodesURL 远程节点列表地址：接入点已固定（2026-12-28 用户定版），
+// 默认关闭远程下发，免得旧 nodes.json 把接入点改回去；仍可通过设置或
+// 环境变量 TOKEN_HELPER_NODES_URL 显式开启，拉取失败回退内置固定接入点。
+var RemoteNodesURL = ""
 
 // BaseVersion 是下一个正式版的基础版本号；正式版发布后升到再下一个小版本。
 const BaseVersion = "0.3.1"

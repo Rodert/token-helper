@@ -338,12 +338,12 @@ func TestAPIWithMock(t *testing.T) {
 
 func TestNodesFallback(t *testing.T) {
 	e := testEngine(t)
-	if got := e.Nodes(context.Background()); len(got) != 2 {
-		t.Fatalf("默认应为内置 2 节点: %v", got)
+	if got := e.Nodes(context.Background()); len(got) != 1 {
+		t.Fatalf("默认应为内置固定接入点: %v", got)
 	}
 	// 远程地址不可达时回退内置列表。
 	_ = e.SaveSettings(&Settings{NodesURL: "http://127.0.0.1:1/nodes.json"})
-	if got := e.Nodes(context.Background()); len(got) != 2 {
+	if got := e.Nodes(context.Background()); len(got) != 1 {
 		t.Fatalf("远程失败应回退内置: %v", got)
 	}
 	// 远程正常时使用远程列表。
