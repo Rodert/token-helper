@@ -63,51 +63,23 @@ func grokPatchValues(instanceToken string, port int) map[string]string {
 	}
 }
 
-// grokStateDBCandidates 按平台返回状态库候选路径（新旧目录名都查）。
+// grokStateDBCandidates 状态库候选路径（与安装目录同一顺序：
+// Grok Build 在前、Cursor 在后，同一安装对象配对，见 grokbundle.go）。
 func grokStateDBCandidates(home, goos string) []string {
-	var bases []string
-	switch goos {
-	case "darwin":
-		bases = []string{
-			filepath.Join(home, "Library", "Application Support", "Cursor"),
-			filepath.Join(home, "Library", "Application Support", "Grok Build"),
-		}
-	case "windows":
-		appData := os.Getenv("APPDATA")
-		if appData == "" {
-			appData = filepath.Join(home, "AppData", "Roaming")
-		}
-		bases = []string{
-			filepath.Join(appData, "Cursor"),
-			filepath.Join(appData, "Grok Build"),
-		}
-	default: // linux
-		bases = []string{
-			filepath.Join(home, ".config", "Cursor"),
-			filepath.Join(home, ".config", "Grok Build"),
-		}
-	}
-	out := make([]string, 0, len(bases))
-	for _, b := range bases {
-		out = append(out, filepath.Join(b, "User", "globalStorage", "state.vscdb"))
+	var out []string
+	for _, inst := range grokInstallCandidates(home, goos) {
+		out = append(out, inst.DBPath)
 	}
 	return out
 }
 
-// grokStateDBPath 定位状态库；Engine.GrokStateDBPath 可注入（测试）。
+// grokStateDBPath 定位状态库（统一安装对象）；Engine.GrokStateDBPath 可注入（测试）。
 func (e *Engine) grokStateDBPath() (string, error) {
-	if e.GrokStateDBPath != "" {
-		if _, err := os.Stat(e.GrokStateDBPath); err != nil {
-			return "", ErrGrokDesktopNotFound
-		}
-		return e.GrokStateDBPath, nil
+	inst, ok := e.resolveGrokInstall()
+	if !ok || !inst.HasDB {
+		return "", ErrGrokDesktopNotFound
 	}
-	for _, p := range grokStateDBCandidates(e.HomeDir, runtime.GOOS) {
-		if _, err := os.Stat(p); err == nil {
-			return p, nil
-		}
-	}
-	return "", ErrGrokDesktopNotFound
+	return inst.DBPath, nil
 }
 
 // grokClientRunning 检测桌面客户端进程（可注入以便测试）。
@@ -119,18 +91,23 @@ func (e *Engine) grokClientRunning() bool {
 }
 
 // quitGrokClient 自动完全退出客户端（零手动：配置前自动关、配置后自动重开）。
+// 按统一安装对象的同名应用退出，不再写死旧名 Cursor。
 func (e *Engine) quitGrokClient() error {
 	if e.GrokQuitOverride != nil {
 		return e.GrokQuitOverride()
 	}
+	name := "Cursor"
+	if inst, ok := e.resolveGrokInstall(); ok && inst.Name != "" {
+		name = inst.Name
+	}
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
-		cmd = exec.Command("osascript", "-e", `tell application "Cursor" to quit`)
+		cmd = exec.Command("osascript", "-e", `tell application "`+name+`" to quit`)
 	case "windows":
-		cmd = exec.Command("taskkill", "/IM", "Cursor.exe")
+		cmd = exec.Command("taskkill", "/IM", name+".exe")
 	default:
-		cmd = exec.Command("pkill", "-f", "Cursor")
+		cmd = exec.Command("pkill", "-f", name)
 	}
 	_ = cmd.Run()
 	for i := 0; i < 50; i++ {
@@ -142,25 +119,52 @@ func (e *Engine) quitGrokClient() error {
 	return ErrGrokClientRunning
 }
 
-func (e *Engine) launchGrokClient() {
+// launchGrokClient 自动重开客户端。withEnv=true 时直接启动二进制
+// 并带本地桥 env（CURSOR_PRIVATE_INFERENCE_CONFIG 等）：旧实现
+// open -a 不传 env，私有推理 TOML 从未被客户端读到（2026-12-28
+// 拦截根因之一）。还原官方后 withEnv=false，普通启动。
+func (e *Engine) launchGrokClient(withEnv bool) {
 	if e.GrokLaunchOverride != nil {
 		e.GrokLaunchOverride()
 		return
 	}
-	switch runtime.GOOS {
-	case "darwin":
-		_ = exec.Command("open", "-a", "Cursor").Start()
-	case "windows":
-		if local := os.Getenv("LOCALAPPDATA"); local != "" {
-			_ = exec.Command(filepath.Join(local, "Programs", "cursor", "Cursor.exe")).Start()
+	inst, ok := e.resolveGrokInstall()
+	if !ok || !inst.HasApp {
+		// 安装目录未知时退回按名打开（无 env，至少能开）。
+		name := "Cursor"
+		if ok && inst.Name != "" {
+			name = inst.Name
 		}
-	default:
-		_ = exec.Command("cursor").Start()
+		switch runtime.GOOS {
+		case "darwin":
+			_ = exec.Command("open", "-a", name).Start()
+		case "windows":
+			if local := os.Getenv("LOCALAPPDATA"); local != "" {
+				_ = exec.Command(filepath.Join(local, "Programs", name, name+".exe")).Start()
+			}
+		default:
+			_ = exec.Command("cursor").Start()
+		}
+		return
 	}
+	s, _ := e.LoadSettings()
+	token, piPath := "", ""
+	if withEnv {
+		token = s.BridgeToken
+		piPath = e.grokPrivateInferencePath()
+	}
+	name, args, env := grokLaunchCommand(runtime.GOOS, inst.AppDir, DefaultBridgePort,
+		token, piPath, grokClientVersion(inst.AppDir))
+	cmd := exec.Command(name, args...)
+	if withEnv {
+		cmd.Env = append(os.Environ(), env...)
+	}
+	_ = cmd.Start()
 }
 
-// withGrokClientStopped 运行中先自动退出，fn 完成后自动重开。
-func (e *Engine) withGrokClientStopped(fn func() error) error {
+// withGrokClientStopped 运行中先自动退出，fn 完成后自动重开
+// （relaunchWithEnv：修补后带本地桥 env 重开，还原后普通重开）。
+func (e *Engine) withGrokClientStopped(fn func() error, relaunchWithEnv bool) error {
 	wasRunning := e.grokClientRunning()
 	if wasRunning {
 		if err := e.quitGrokClient(); err != nil {
@@ -169,7 +173,7 @@ func (e *Engine) withGrokClientStopped(fn func() error) error {
 	}
 	err := fn()
 	if wasRunning {
-		e.launchGrokClient()
+		e.launchGrokClient(relaunchWithEnv)
 	}
 	return err
 }
@@ -293,7 +297,7 @@ func (e *Engine) PatchGrokDesktop(instanceToken string, port int, model string) 
 	}
 	return e.withGrokClientStopped(func() error {
 		return e.patchGrokDesktopStopped(dbPath, instanceToken, port, model)
-	})
+	}, true)
 }
 
 func (e *Engine) patchGrokDesktopStopped(dbPath, instanceToken string, port int, model string) error {
@@ -308,12 +312,25 @@ func (e *Engine) patchGrokDesktopStopped(dbPath, instanceToken string, port int,
 		_ = e.restoreGrokBundle()
 		return err
 	}
-	if err := e.patchGrokUserSettings(dbPath); err != nil {
+	if err := e.writeGrokPrivateInference(port, model); err != nil {
 		_ = e.restoreGrokStateOnly(dbPath)
 		_ = e.restoreGrokBundle()
 		return err
 	}
-	_ = e.writeGrokPrivateInference(port, model) // 辅助策略，失败不阻塞
+	if err := e.patchGrokUserSettings(dbPath); err != nil {
+		_ = os.Remove(e.grokPrivateInferencePath())
+		_ = e.restoreGrokStateOnly(dbPath)
+		_ = e.restoreGrokBundle()
+		return err
+	}
+	// 全组合写后严格校验：任一项未生效报错回滚，不报部分成功。
+	if st := e.GrokDesktopStatus(); !st.Patched {
+		_ = e.restoreGrokUserSettings()
+		_ = os.Remove(e.grokPrivateInferencePath())
+		_ = e.restoreGrokStateOnly(dbPath)
+		_ = e.restoreGrokBundle()
+		return fmt.Errorf("Grok Build 桌面修补未完全生效，已回滚：%s", strings.Join(st.Issues, "；"))
+	}
 	return nil
 }
 
@@ -331,7 +348,7 @@ func (e *Engine) RestoreGrokDesktop() error {
 	}
 	return e.withGrokClientStopped(func() error {
 		return e.restoreGrokDesktopStopped(dbPath)
-	})
+	}, false)
 }
 
 func (e *Engine) restoreGrokDesktopStopped(dbPath string) error {
@@ -346,6 +363,31 @@ func (e *Engine) restoreGrokDesktopStopped(dbPath string) error {
 	}
 	_ = os.Remove(e.grokPrivateInferencePath())
 	return nil
+}
+
+// HealGrokDesktopIfNeeded 客户端更新覆盖修补后的自愈：曾修补
+// （manifest 在）、桥开启、当前严格判定未生效、客户端未运行时，
+// 应用启动自动重跑一键修补；客户端运行中不打断，状态如实显示
+// 未生效项，用户重新一键配置即可。返回是否执行了自愈。
+func (e *Engine) HealGrokDesktopIfNeeded(s *Settings) bool {
+	if s == nil || !s.BridgeEnabledOrDefault() || s.BridgeToken == "" {
+		return false
+	}
+	if _, err := os.Stat(e.grokBundleManifestPath()); err != nil {
+		return false // 从未修补过，不自愈
+	}
+	if e.GrokDesktopStatus().Patched || e.grokClientRunning() {
+		return false
+	}
+	err := e.PatchGrokDesktop(s.BridgeToken, DefaultBridgePort, s.Model)
+	if e.bridge != nil {
+		kv := map[string]any{"ok": err == nil}
+		if err != nil {
+			kv["err"] = err.Error()
+		}
+		e.bridge.logger().log("grok-self-heal", kv, s.APIKey, s.BridgeToken)
+	}
+	return err == nil
 }
 
 // restoreGrokStateOnly 只还原 state.vscdb 目标键。

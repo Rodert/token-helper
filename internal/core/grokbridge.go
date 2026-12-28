@@ -210,6 +210,22 @@ type bridgeLogger struct {
 	path string
 }
 
+// ensureFile 创建日志文件本体（不写记录），供桥启动即落盘。
+func (l *bridgeLogger) ensureFile() {
+	if l == nil || l.path == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
+		return
+	}
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err == nil {
+		f.Close()
+	}
+}
+
 func (l *bridgeLogger) log(event string, kv map[string]any, secrets ...string) {
 	if l == nil || l.path == "" {
 		return
@@ -685,7 +701,14 @@ func (e *Engine) AutoStartBridge() (*BridgeStatus, error) {
 	if NormalizeBase(s.BaseURL) == "" || strings.TrimSpace(s.APIKey) == "" {
 		return nil, nil
 	}
-	return e.startBridgeFromSettings(s, s.BaseURL, s.APIKey, s.Model)
+	st, err := e.startBridgeFromSettings(s, s.BaseURL, s.APIKey, s.Model)
+	if err == nil && st != nil {
+		// 客户端更新覆盖修补后自愈（曾修补且未生效、客户端未运行）。
+		if s2, lerr := e.LoadSettings(); lerr == nil {
+			e.HealGrokDesktopIfNeeded(s2)
+		}
+	}
+	return st, err
 }
 
 func (e *Engine) startBridgeFromSettings(s *Settings, baseURL, apiKey, model string) (*BridgeStatus, error) {

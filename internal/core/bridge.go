@@ -99,14 +99,19 @@ func (e *Engine) StartBridge(cfg BridgeConfig) (*BridgeStatus, error) {
 func (b *Bridge) start(cfg BridgeConfig) (*BridgeStatus, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// 桥日志文件启动即创建：零请求也可查（文件不存在=桥从未启动，
+	// 与「已启动但客户端零请求=本地拦截」可区分，2026-12-28 真机）。
+	b.ensureLogFile()
 	if b.server != nil {
 		b.cfg = cfg // 热更新上游/令牌，端口不变
+		b.log.log("bridge-config-updated", map[string]any{"port": cfg.Port}, cfg.APIKey, cfg.Token)
 		return b.statusLocked("本地桥已更新上游配置"), nil
 	}
 	// 固定端口：客户端状态库指向 127.0.0.1:18969，被占时明确报错，
 	// 不自动避让（避让后客户端会连错端口）。
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", cfg.Port))
 	if err != nil {
+		b.log.log("bridge-start-failed", map[string]any{"port": cfg.Port, "err": err.Error()}, cfg.APIKey, cfg.Token)
 		return nil, fmt.Errorf("本地桥端口 %d 被占用，请关闭占用该端口的程序后重试: %w", cfg.Port, err)
 	}
 	b.cfg = cfg
@@ -115,7 +120,20 @@ func (b *Bridge) start(cfg BridgeConfig) (*BridgeStatus, error) {
 	srv := &http.Server{Handler: h2c.NewHandler(http.HandlerFunc(b.handle), &http2.Server{})}
 	b.server = srv
 	go func() { _ = srv.Serve(ln) }()
+	b.log.log("bridge-start", map[string]any{"port": cfg.Port, "upstream": cfg.BaseURL}, cfg.APIKey, cfg.Token)
 	return b.statusLocked("本地桥已启动"), nil
+}
+
+// ensureLogFile 创建桥日志文件（目录 0700、文件 0600），启动即
+// 落盘，零请求时也能确认桥启动过。
+func (b *Bridge) ensureLogFile() {
+	if b.logPath == "" {
+		return
+	}
+	if b.log == nil {
+		b.log = &bridgeLogger{path: b.logPath}
+	}
+	b.log.ensureFile()
 }
 
 // StopBridge 停止 Bridge。
