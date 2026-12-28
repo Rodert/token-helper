@@ -21,7 +21,7 @@ export interface UpdateInfo { current: string; latest: string; hasUpdate: boolea
 export interface TokenUsageInfo { name: string; balance: number; used: number; unlimited: boolean; accountScope: boolean; currencySymbol: string; displayType: string; quotaPerUnit: number }
 export interface ExchangeResult { apiKey: string; baseUrl: string; model?: string; account?: AccountInfo }
 export interface BrowserLoginStart { url: string; platform: string }
-export interface ClaudeZhStatus { installed: boolean; applied: boolean; running: boolean; message: string }
+export interface ClaudeZhStatus { installed: boolean; applied: boolean; running: boolean; needsAppManagement: boolean; message: string }
 export interface BackupVersion { id: string; tool: string; operation: string; createdAt: string; files: string[] }
 
 type AppBindings = Record<string, (...args: unknown[]) => Promise<unknown>>;
@@ -102,7 +102,8 @@ export const api = {
   getBuildInfo: () => call<BuildInfo>("GetBuildInfo", () => ({ version: "0.3.1-dev.0+preview", commit: "preview", builtAt: "preview" })),
   savePreferences: (keep: boolean, platform: string, authPath: string) =>
     call<void>("SavePreferences", () => undefined, keep, platform, authPath),
-  claudeZhStatus: () => call<ClaudeZhStatus>("GetClaudeZhStatus", () => ({ installed: true, applied: false, running: false, message: "未汉化。点一键汉化自动完成，重启 Claude 桌面端生效" })),
+  claudeZhStatus: () => call<ClaudeZhStatus>("GetClaudeZhStatus", () => ({ installed: true, applied: false, running: false, needsAppManagement: false, message: "未汉化。点一键汉化自动完成，重启 Claude 桌面端生效" })),
   applyClaudeZh: () => call<ApplyResult>("ApplyClaudeZh", () => { throw new Error("浏览器预览模式无法汉化"); }),
   restoreClaudeZh: () => call<ApplyResult>("RestoreClaudeZh", () => { throw new Error("浏览器预览模式无法还原"); }),
+  openAppManagementSettings: () => call<void>("OpenAppManagementSettings", () => { throw new Error("浏览器预览模式无法打开系统设置"); }),
 };

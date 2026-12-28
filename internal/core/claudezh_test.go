@@ -33,7 +33,7 @@ func TestClaudeZhApplyRestore(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(i18n, "en-US.json"), []byte(`{"newChat":"New Chat","extra":"Extra"}`), 0o644)
 	_ = os.WriteFile(filepath.Join(res, "en-US.json"), []byte(`{"quit":"Quit"}`), 0o644)
 	bundle := filepath.Join(res, "ion-dist", "index.js")
-	origBundle := `var langs=["en-US","de-DE"];`
+	origBundle := `var langs=["en-US","de-DE","fr-FR","es-419"];`
 	_ = os.WriteFile(bundle, []byte(origBundle), 0o644)
 
 	running := false
@@ -94,6 +94,7 @@ func TestClaudeZhFailureSurfaces(t *testing.T) {
 	if err := os.MkdirAll(i18n, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	_ = os.WriteFile(filepath.Join(i18n, "en-US.json"), []byte(`{}`), 0o644)
 	running := true
 	e := &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper"),
 		ClaudeDesktopDir: home, ClaudeZhResourcesDir: res, ClaudeRunningOverride: &running}
@@ -139,7 +140,7 @@ func TestClaudeZhWhitelistStrict(t *testing.T) {
 	_ = os.MkdirAll(assets, 0o755)
 	_ = os.WriteFile(filepath.Join(i18n, "zh-CN.json"), []byte(`{}`), 0o644)
 	// 别处有 zh-CN 字符串但语言数组没有 -> 不算白名单
-	_ = os.WriteFile(filepath.Join(assets, "index.js"), []byte(`var x="zh-CN";var langs=["en-US","de-DE"];`), 0o644)
+	_ = os.WriteFile(filepath.Join(assets, "index.js"), []byte(`var x="zh-CN";var langs=["en-US","de-DE","fr-FR","es-419"];`), 0o644)
 	running := false
 	e := &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper"),
 		ClaudeDesktopDir: home, ClaudeZhResourcesDir: res, ClaudeRunningOverride: &running}
@@ -157,5 +158,43 @@ func TestClaudeZhWhitelistStrict(t *testing.T) {
 	}
 	if st := e.ClaudeZhStatus(); !st.Applied {
 		t.Fatalf("after patch: %+v", st)
+	}
+}
+
+// 真机回归（2026-12-28）：白名单含 es-419（数字）旧正则漏匹配；
+// 单引号与同文件多处数组也要修补；asar 布局明确报错不误写目录。
+func TestClaudeZhWhitelistRealBundle(t *testing.T) {
+	home := t.TempDir()
+	res := filepath.Join(home, "Resources")
+	assets := filepath.Join(res, "ion-dist", "assets", "v1")
+	_ = os.MkdirAll(filepath.Join(res, "ion-dist", "i18n"), 0o755)
+	_ = os.MkdirAll(assets, 0o755)
+	_ = os.WriteFile(filepath.Join(res, "ion-dist", "i18n", "en-US.json"), []byte(`{}`), 0o644)
+	bundle := filepath.Join(assets, "index.js")
+	_ = os.WriteFile(bundle, []byte(`var a=["en-US","de-DE","fr-FR","ko-KR","ja-JP","es-419","es-ES","it-IT","hi-IN","pt-BR","id-ID"];var b=['en-US','de-DE','es-419'];`), 0o644)
+	running := false
+	e := &Engine{HomeDir: home, AppDir: filepath.Join(home, ".token-helper"), ClaudeDesktopDir: home, ClaudeZhResourcesDir: res, ClaudeRunningOverride: &running}
+	m, _ := e.claudeZhManifest()
+	patched, err := e.patchLanguageWhitelist(m, res)
+	if err != nil || patched == "" {
+		t.Fatalf("patch real bundle: %q %v", patched, err)
+	}
+	data, _ := os.ReadFile(bundle)
+	if strings.Count(string(data), "zh-CN") != 2 || !e.claudeZhWhitelisted(res) {
+		t.Fatalf("both arrays patched: %s", data)
+	}
+	// asar 布局：无 en-US 目录资源 + ion-dist.asar -> 状态与 apply 明确报错
+	res2 := filepath.Join(home, "Resources2")
+	_ = os.MkdirAll(res2, 0o755)
+	_ = os.WriteFile(filepath.Join(res2, "ion-dist.asar"), []byte("asar"), 0o644)
+	e.ClaudeZhResourcesDir = res2
+	if st := e.ClaudeZhStatus(); st.Applied || !strings.Contains(st.Message, "ion-dist.asar") {
+		t.Fatalf("asar status: %+v", st)
+	}
+	if _, err := e.ApplyClaudeZh(context.Background()); err == nil || !strings.Contains(err.Error(), "asar") {
+		t.Fatalf("asar apply: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(res2, "ion-dist")); !os.IsNotExist(err) {
+		t.Fatal("must not create stray ion-dist dir")
 	}
 }

@@ -318,5 +318,8 @@ func (a *App) GetClaudeZhStatus() core.ClaudeZhStatus { return a.engine.ClaudeZh
 // ApplyClaudeZh 一键汉化。
 func (a *App) ApplyClaudeZh() (*core.ApplyResult, error) { return a.engine.ApplyClaudeZh(a.ctx) }
 
+// OpenAppManagementSettings 打开 macOS 应用管理权限设置页。
+func (a *App) OpenAppManagementSettings() error { return a.engine.OpenAppManagementSettings() }
+
 // RestoreClaudeZh 一键还原汉化。
 func (a *App) RestoreClaudeZh() (*core.ApplyResult, error) { return a.engine.RestoreClaudeZh() }

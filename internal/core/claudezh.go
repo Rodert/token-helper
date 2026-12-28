@@ -25,10 +25,12 @@ import (
 
 // ClaudeZhStatus 是汉化工具状态。
 type ClaudeZhStatus struct {
-	Installed bool   `json:"installed"`
-	Applied   bool   `json:"applied"`
-	Running   bool   `json:"running"`
-	Message   string `json:"message"`
+	Installed bool `json:"installed"`
+	Applied   bool `json:"applied"`
+	Running   bool `json:"running"`
+	// NeedsAppManagement：macOS 未授予「应用管理」权限，界面显示跳转按钮。
+	NeedsAppManagement bool   `json:"needsAppManagement"`
+	Message            string `json:"message"`
 }
 
 // 翻译资源下发地址（MIT 项目 javaht/claude-desktop-zh-cn 的 resources/）。
@@ -123,6 +125,10 @@ func (e *Engine) ClaudeZhStatus() ClaudeZhStatus {
 		st.Message = "未检测到 Claude 桌面端，安装后回来点一键汉化"
 		return st
 	}
+	if layout := claudeZhLayout(res); layout == "asar" {
+		st.Message = "检测到新版 Claude 前端打包在 ion-dist.asar 里（无 ion-dist 目录），轻量补丁无法直接写入，汉化未生效。请把 Claude 版本发回排查，不要反复重试"
+		return st
+	}
 	_, zhErr := os.Stat(filepath.Join(res, "ion-dist", "i18n", "zh-CN.json"))
 	locale := ""
 	if m, err := readJSONMap(e.claudeZhConfigPath()); err == nil {
@@ -141,6 +147,31 @@ func (e *Engine) ClaudeZhStatus() ClaudeZhStatus {
 		st.Message = "未汉化。点一键汉化自动完成（自动退出并重开 Claude）"
 	}
 	return st
+}
+
+// claudeZhLayout 前端布局：dir=ion-dist 目录（轻量补丁可写）；
+// asar=Claude 4.29+ 的 ion-dist.asar（目录不存在或只是旧版残留/我们误建，
+// 前端实际从 asar 加载，写目录不会生效）；unknown=两者都没有。
+func claudeZhLayout(res string) string {
+	_, asarErr := os.Stat(filepath.Join(res, "ion-dist.asar"))
+	_, enErr := os.Stat(filepath.Join(res, "ion-dist", "i18n", "en-US.json"))
+	switch {
+	case enErr == nil:
+		return "dir"
+	case asarErr == nil:
+		return "asar"
+	default:
+		return "unknown"
+	}
+}
+
+// OpenAppManagementSettings 打开 macOS「隐私与安全性→应用管理」设置页。
+// TCC 拒绝后系统不再自动弹窗，只能引导用户手动开启 token-helper。
+func (e *Engine) OpenAppManagementSettings() error {
+	if runtime.GOOS != "darwin" {
+		return fmt.Errorf("仅 macOS 需要应用管理权限")
+	}
+	return exec.Command("open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles").Start()
 }
 
 func (e *Engine) fetchClaudeZhResource(ctx context.Context, name string) ([]byte, error) {
@@ -265,7 +296,9 @@ func (e *Engine) backupClaudeZh(m *claudeZhManifest, path string) error {
 	return nil
 }
 
-var langListRe = regexp.MustCompile(`(\[\s*"(?:en-US|en)"(?:\s*,\s*"[a-zA-Z-]{2,10}")*\s*\])`)
+// 语言代码含数字（如 es-419），旧正则 [a-zA-Z-] 漏匹配导致真机白名单
+// 修补未命中（2026-12-28 日志）。引号兼容双引号/单引号。
+var langListRe = regexp.MustCompile(`\[\s*"(?:en-US|en)"(?:\s*,\s*"[a-zA-Z0-9-]{2,10}"){2,}\s*\]|\[\s*'(?:en-US|en)'(?:\s*,\s*'[a-zA-Z0-9-]{2,10}'){2,}\s*\]`)
 
 // claudeZhBundleFiles 递归收集前端 bundle JS（ion-dist/assets 等子目录）。
 func claudeZhBundleFiles(resDir string) []string {
@@ -291,7 +324,7 @@ func claudeZhBundleFiles(resDir string) []string {
 	return files
 }
 
-var langArrayWithZhRe = regexp.MustCompile(`\[\s*"(?:en-US|en)"(?:\s*,\s*"[a-zA-Z-]{2,10}")*\s*,\s*"zh-CN"\s*\]|\[\s*"zh-CN"(?:\s*,\s*"[a-zA-Z-]{2,10}")*\s*\]`)
+var langArrayWithZhRe = regexp.MustCompile(`\[\s*"(?:en-US|en|zh-CN)"(?:\s*,\s*"[a-zA-Z0-9-]{2,10}")*\s*,\s*"zh-CN"\s*\]|\[\s*'(?:en-US|en|zh-CN)'(?:\s*,\s*'[a-zA-Z0-9-]{2,10}')*\s*,\s*'zh-CN'\s*\]`)
 
 // claudeZhWhitelisted 语言白名单数组里是否真有 zh-CN（文件里别处出现
 // "zh-CN" 字符串不算，避免假阳性）。
@@ -306,33 +339,50 @@ func (e *Engine) claudeZhWhitelisted(resDir string) bool {
 }
 
 // patchLanguageWhitelist 递归修补所有含语言数组的 bundle，把 zh-CN 加入
-// 白名单。找不到可识别数组返回空，调用方必须明确报错（写入≠生效）。
+// 白名单（同一文件多处数组全部修补）。找不到返回空，调用方明确报错。
 func (e *Engine) patchLanguageWhitelist(m *claudeZhManifest, resDir string) (string, error) {
+	files := claudeZhBundleFiles(resDir)
+	e.claudeZhLog("whitelist scan: %d bundle files under ion-dist", len(files))
 	patchedAny := ""
-	for _, p := range claudeZhBundleFiles(resDir) {
+	for _, p := range files {
 		data, err := os.ReadFile(p)
 		if err != nil {
 			continue
 		}
 		s := string(data)
 		if langArrayWithZhRe.MatchString(s) {
+			e.claudeZhLog("whitelist already contains zh-CN: %s", p)
 			patchedAny = p
 			continue
 		}
-		loc := langListRe.FindStringIndex(s)
-		if loc == nil {
+		locs := langListRe.FindAllStringIndex(s, -1)
+		if locs == nil {
 			continue
 		}
-		list := s[loc[0]:loc[1]]
-		patched := strings.TrimSuffix(list, "]") + `,"zh-CN"]`
+		var b strings.Builder
+		last := 0
+		for _, loc := range locs {
+			list := s[loc[0]:loc[1]]
+			quote := `"`
+			if strings.Contains(list, "'") {
+				quote = "'"
+			}
+			b.WriteString(s[last:loc[0]])
+			b.WriteString(strings.TrimSuffix(strings.TrimRight(list, " \t"), "]") + "," + quote + "zh-CN" + quote + "]")
+			last = loc[1]
+		}
+		b.WriteString(s[last:])
 		if err := e.backupClaudeZh(m, p); err != nil {
 			return "", err
 		}
-		if err := writeFileAtomic(p, []byte(s[:loc[0]]+patched+s[loc[1]:]), 0o644); err != nil {
-			return "", fmt.Errorf("写入语言白名单失败（%s）：%v。若弹出 macOS「App 管理」权限弹窗，请允许 token-helper 更新其他应用程序后重试", p, err)
+		if err := writeFileAtomic(p, []byte(b.String()), 0o644); err != nil {
+			return "", fmt.Errorf("写入语言白名单失败（%s）：%v。若弹出 macOS「应用管理」权限弹窗，请允许 token-helper 更新其他应用程序后重试；没弹窗请点「打开应用管理设置」手动开启", p, err)
 		}
-		e.claudeZhLog("whitelist patched %s", p)
+		e.claudeZhLog("whitelist patched %s (%d language arrays)", p, len(locs))
 		patchedAny = p
+	}
+	if patchedAny == "" {
+		e.claudeZhLog("whitelist NOT patched: no language array matched in %d bundle files", len(files))
 	}
 	return patchedAny, nil
 }
@@ -382,6 +432,28 @@ func (e *Engine) reopenClaudeDesktop() {
 	}
 }
 
+// claudeZhVerify 逐项校验并写日志，返回未通过项（空=全部通过）。
+func (e *Engine) claudeZhVerify(res string) []string {
+	var failed []string
+	check := func(name string, ok bool) {
+		e.claudeZhLog("verify %s: %v", name, ok)
+		if !ok {
+			failed = append(failed, name)
+		}
+	}
+	_, err := os.Stat(filepath.Join(res, "ion-dist", "i18n", "zh-CN.json"))
+	check("前端中文资源 ion-dist/i18n/zh-CN.json", err == nil)
+	_, err = os.Stat(filepath.Join(res, "zh-CN.json"))
+	check("桌面中文资源 zh-CN.json", err == nil)
+	locale := ""
+	if m, rerr := readJSONMap(e.claudeZhConfigPath()); rerr == nil {
+		locale, _ = m["locale"].(string)
+	}
+	check("config locale=zh-CN（实际 "+locale+"）", locale == "zh-CN")
+	check("前端语言白名单含 zh-CN", e.claudeZhWhitelisted(res))
+	return failed
+}
+
 // ApplyClaudeZh 一键汉化（轻量补丁）。
 func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err error) {
 	defer func() {
@@ -396,6 +468,22 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 	if res == "" {
 		return nil, fmt.Errorf("未检测到 Claude 桌面端（/Applications/Claude.app 不存在），请先安装官方客户端")
 	}
+	if layout := claudeZhLayout(res); layout != "dir" {
+		return nil, fmt.Errorf("Claude 前端布局为 %s（ion-dist.asar 打包或资源缺失），轻量补丁无法写入白名单，汉化未生效。请把 Claude 版本与日志 ~/.token-helper/logs/claude-zh.log 发回排查", layout)
+	}
+	// 权限预检放在退出 Claude 之前：macOS「应用管理」未授权时写入直接
+	// operation not permitted 且系统不再弹窗（TCC 已拒绝），必须引导手动开启。
+	for _, dir := range []string{res, filepath.Join(res, "ion-dist", "i18n")} {
+		probe := filepath.Join(dir, ".token-helper-write-probe")
+		if werr := os.WriteFile(probe, []byte("ok"), 0o644); werr != nil {
+			e.claudeZhLog("permission probe failed dir=%s err=%v", dir, werr)
+			if runtime.GOOS == "darwin" {
+				return nil, fmt.Errorf("macOS 未授予「应用管理」权限，无法修改 Claude 应用（%v）。点下方「打开应用管理设置」，在「隐私与安全性→应用管理」里开启 token-helper 后点重试汉化", werr)
+			}
+			return nil, fmt.Errorf("没有写入 Claude 资源目录的权限（%s）：%v", dir, werr)
+		}
+		_ = os.Remove(probe)
+	}
 	wasRunning := e.claudeDesktopRunning()
 	if wasRunning {
 		e.claudeZhLog("auto-quit Claude before apply")
@@ -408,18 +496,6 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 				e.claudeZhLog("auto-reopen Claude after apply")
 			}
 		}()
-	}
-	// 写入权限预检：/Applications 下应用常属管理员，无权限必须明确报错，
-	// 不能点了没反应。
-	for _, dir := range []string{res, filepath.Join(res, "ion-dist", "i18n")} {
-		if _, serr := os.Stat(dir); serr != nil {
-			continue
-		}
-		probe := filepath.Join(dir, ".token-helper-write-probe")
-		if werr := os.WriteFile(probe, []byte("ok"), 0o644); werr != nil {
-			return nil, fmt.Errorf("没有写入 Claude 资源目录的权限（%s）：%v。请确认 Claude 安装在当前用户可写位置，或把 Claude.app 的权限改为当前用户可写后重试", dir, werr)
-		}
-		_ = os.Remove(probe)
 	}
 	// 汉化前另存一个带时间戳的备份版本（可追溯、可恢复任意一版）。
 	if err := e.snapshotBeforeChange("claude-desktop-zh", "localize"); err != nil {
@@ -496,13 +572,11 @@ func (e *Engine) ApplyClaudeZh(ctx context.Context) (result *ApplyResult, err er
 	if err := e.saveClaudeZhManifest(m); err != nil {
 		return nil, err
 	}
-	if st := e.ClaudeZhStatus(); !st.Applied {
-		return nil, fmt.Errorf("汉化写入后校验未通过（中文资源或语言设置未生效），日志见 ~/.token-helper/logs/claude-zh.log，请把日志发回排查")
+	if failed := e.claudeZhVerify(res); len(failed) > 0 {
+		return nil, fmt.Errorf("汉化写入后校验未通过，未生效项：%s。日志见 ~/.token-helper/logs/claude-zh.log，请把日志发回排查", strings.Join(failed, "；"))
 	}
 	msg := "Claude 桌面端已汉化并自动重新打开，即可看到中文界面（主窗口/侧边栏/设置；系统菜单与在线页面可能仍为英文）。Claude 升级后若变回英文，回来重新点一键汉化"
-	if whitelistFile == "" {
-		return nil, fmt.Errorf("中文资源已写入，但没找到前端语言白名单，Claude 仍会显示英文（未生效）。请把 Claude 版本和日志 ~/.token-helper/logs/claude-zh.log 发回排查")
-	}
+	_ = whitelistFile
 	return &ApplyResult{Tool: "claude-desktop-zh", ConfigPath: res, Message: msg}, nil
 }
 

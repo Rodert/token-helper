@@ -730,6 +730,9 @@ export default function App() {
                 </div>
                 <p className="hint">{claudeZh?.message || "正在检测 Claude 桌面端…"}</p>
                 {claudeZhNotice && <p className="hint" style={{ color: claudeZhNotice.ok ? "var(--ok, #2e9e5b)" : "#e5484d", fontWeight: 600 }}>{claudeZhNotice.text}</p>}
+                {claudeZhNotice && !claudeZhNotice.ok && claudeZhNotice.text.includes("应用管理") && (
+                  <div className="actions"><button className="btn primary" onClick={() => void api.openAppManagementSettings().catch((e) => setClaudeZhNotice({ text: `打开设置失败：${String(e)}。请手动打开系统设置→隐私与安全性→应用管理，开启 token-helper`, ok: false }))}>打开应用管理设置</button></div>
+                )}
                 <p className="hint">覆盖主窗口、侧边栏、设置与常用对话框；系统菜单与在线页面可能仍为英文。翻译资源来自开源中文包（MIT），应用前自动备份原文件。</p>
                 <div className="actions">
                   <button className={`btn ${claudeZh?.applied ? "reapply" : "primary"}`}
