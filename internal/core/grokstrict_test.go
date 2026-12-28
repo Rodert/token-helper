@@ -2,8 +2,11 @@
 package core
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -283,7 +286,7 @@ func TestGrokSelfHealAfterClientUpdate(t *testing.T) {
 	// 模拟客户端更新：双 workbench 回官方 + 校验和回官方。
 	for _, rel := range grokWorkbenchFiles {
 		writeFile(t, filepath.Join(appDir, filepath.FromSlash(rel)),
-			`var backend="https://api2.cursor.sh";`)
+			`var backend="https://api2.cursor.sh";class A{readStored(){return x.localMode?!0:y}}`)
 	}
 	productPath := filepath.Join(appDir, "product.json")
 	var product map[string]any
@@ -316,9 +319,191 @@ func TestGrokSelfHealAfterClientUpdate(t *testing.T) {
 	s.BridgeEnabled = &off
 	for _, rel := range grokWorkbenchFiles {
 		writeFile(t, filepath.Join(appDir, filepath.FromSlash(rel)),
-			`var backend="https://api2.cursor.sh";`)
+			`var backend="https://api2.cursor.sh";class A{readStored(){return x.localMode?!0:y}}`)
 	}
 	if e.HealGrokDesktopIfNeeded(s) {
 		t.Fatal("桥手动关闭时不应自愈")
+	}
+}
+
+// 域名全集：api/api3/api4/api5/agent/origin/repo42 全部替换，
+// livePreviewUrl loopback 示例不算已接管。
+func TestGrokAllOfficialDomainsPatched(t *testing.T) {
+	in := []byte(strings.Join([]string{
+		`a="https://api.cursor.sh"`, `b="https://api3.cursor.sh"`,
+		`c="https://api4.cursor.sh"`, `d="https://api5.cursor.sh"`,
+		`e="https://agent.api5.cursor.sh"`, `f="https://agentn.api5.cursor.sh"`,
+		`g="https://api.cursor.com"`, `h="https://api.origin.cursor.com"`,
+		`i="https://api.origin-staging.cursor.com"`, `j="https://repo42.cursor.sh"`,
+		`k="https://agentx-gcpp-1.cursor.sh"`, `l="https://marketplace.cursor.sh"`,
+	}, ";"))
+	out, _ := patchGrokBackendAddress(in, DefaultBridgePort)
+	if grokOfficialResidual.Match(out) {
+		t.Fatalf("域名全集替换后仍有残留: %s", out)
+	}
+	if !strings.Contains(string(out), "marketplace.cursor.sh") {
+		t.Fatalf("非后端子域不应替换: %s", out)
+	}
+	if grokHasLocalBackend([]byte(`livePreviewUrl:"http://127.0.0.1:18969/preview"`), DefaultBridgePort) {
+		t.Fatal("livePreviewUrl 示例不算已接管后端")
+	}
+}
+
+// state 路由：cursorCreds 全字段 + serverConfig 指向本地，还原逐字。
+func TestGrokStateRoutesPatchAndRestore(t *testing.T) {
+	e := testEngine(t)
+	dbPath, _ := makeGrokFixture(t, e)
+	origUser, _ := readStateKey(t, dbPath, grokApplicationUserKey)
+	origCfg, _ := readStateKey(t, dbPath, grokServerConfigKey)
+	if err := e.PatchGrokDesktop("th-x", DefaultBridgePort, "m"); err != nil {
+		t.Fatal(err)
+	}
+	user, _ := readStateKey(t, dbPath, grokApplicationUserKey)
+	if present, patched := grokApplicationUserRoutesState(string(user), "http://127.0.0.1:18969"); !present || !patched {
+		t.Fatalf("cursorCreds 路由未全部指向本地: %s", user)
+	}
+	if !strings.Contains(string(user), `"other":1`) {
+		t.Fatalf("applicationUser 无关字段被破坏: %s", user)
+	}
+	cfg, _ := readStateKey(t, dbPath, grokServerConfigKey)
+	if strings.Contains(string(cfg), "cursor.sh") || !strings.Contains(string(cfg), "127.0.0.1:18969") {
+		t.Fatalf("serverConfig 未指向本地: %s", cfg)
+	}
+	if st := e.GrokDesktopStatus(); !st.Patched {
+		t.Fatalf("全组合应严格已修补: %+v", st)
+	}
+	if err := e.RestoreGrokDesktop(); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := readStateKey(t, dbPath, grokApplicationUserKey); string(v) != string(origUser) {
+		t.Fatalf("applicationUser 未逐字还原: %s", v)
+	}
+	if v, _ := readStateKey(t, dbPath, grokServerConfigKey); string(v) != string(origCfg) {
+		t.Fatalf("serverConfig 未逐字还原: %s", v)
+	}
+}
+
+// 门控：engine/daemon/workbench 强制开启，还原逐字；形态未识别报错。
+func TestGrokGatePatchAndRestore(t *testing.T) {
+	e := testEngine(t)
+	_, appDir := makeGrokFixture(t, e)
+	enginePath := filepath.Join(appDir, filepath.FromSlash(grokEngineRel))
+	daemonPath := filepath.Join(appDir, filepath.FromSlash(grokDaemonRel))
+	origEngine, _ := os.ReadFile(enginePath)
+	origDaemon, _ := os.ReadFile(daemonPath)
+	if err := e.PatchGrokDesktop("th-x", DefaultBridgePort, "m"); err != nil {
+		t.Fatal(err)
+	}
+	engine, _ := os.ReadFile(enginePath)
+	for _, want := range []string{`return "forced"`, `v="forced"`, `"enabled"`, `{kind:"full"}`} {
+		if !strings.Contains(string(engine), want) {
+			t.Fatalf("engine 门控缺少 %q: %s", want, engine)
+		}
+	}
+	daemon, _ := os.ReadFile(daemonPath)
+	if !strings.Contains(string(daemon), `readTeamEnablement:async()=>"enabled"`) ||
+		!strings.Contains(string(daemon), `usageUuid:"token-helper-"`) {
+		t.Fatalf("daemon 门控未强制: %s", daemon)
+	}
+	desktop, _ := os.ReadFile(filepath.Join(appDir, "out/vs/workbench/workbench.desktop.main.js"))
+	if !strings.Contains(string(desktop), "readStored(){return!0}") {
+		t.Fatalf("workbench 私有推理开关未强制: %s", desktop)
+	}
+	if err := e.RestoreGrokDesktop(); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := os.ReadFile(enginePath); string(v) != string(origEngine) {
+		t.Fatal("engine 未逐字还原")
+	}
+	if v, _ := os.ReadFile(daemonPath); string(v) != string(origDaemon) {
+		t.Fatal("daemon 未逐字还原")
+	}
+
+	// 形态未识别（未知构建）明确报错，不报部分成功。
+	writeFile(t, enginePath, `function unknown(){}`)
+	if err := e.PatchGrokDesktop("th-x", DefaultBridgePort, "m"); err == nil ||
+		!strings.Contains(err.Error(), "门控形态未识别") {
+		t.Fatalf("未知门控形态应报错: %v", err)
+	}
+}
+
+// 桥端点面：模型目录 proto 字段、unary 端点、BidiAppend+RunSSE。
+func TestBridgeEndpointSurface(t *testing.T) {
+	upstream := mockUpstream(t)
+	defer upstream.Close()
+	e := testEngine(t)
+	st := startTestBridge(t, e, upstream.URL)
+	base := st.BaseURL[:len(st.BaseURL)-len("/v1")]
+	post := func(path, ct string, body []byte, auth string) (int, string, []byte) {
+		req, _ := http.NewRequest("POST", base+path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", ct)
+		if auth != "" {
+			req.Header.Set("Authorization", "Bearer "+auth)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, resp.Header.Get("Content-Type"), data
+	}
+
+	// AvailableModels 裸 proto：含模型名与 namedModelSectionIndex 字段 38。
+	code, ct, data := post("/aiserver.v1.AiService/AvailableModels", "application/proto", nil, "")
+	if code != 200 || ct != "application/proto" || !bytes.Contains(data, []byte("gpt-x")) {
+		t.Fatalf("AvailableModels proto 异常: %d %s %q", code, ct, data)
+	}
+	fields, err := decodeProto(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has38 := false
+	for _, f := range fields {
+		if f.Num == 2 {
+			inner, _ := decodeProto(f.Bytes)
+			for _, in := range inner {
+				if in.Num == 38 {
+					has38 = true
+				}
+			}
+		}
+	}
+	if !has38 {
+		t.Fatal("AvailableModel 缺 namedModelSectionIndex(38)，选择器不展示")
+	}
+	// GetUsableModels JSON + GetDefaultModel + server config + stripe。
+	if code, _, data = post("/agent.v1.AgentService/GetUsableModels", "application/json", []byte("{}"), ""); code != 200 || !bytes.Contains(data, []byte("gpt-x")) {
+		t.Fatalf("GetUsableModels 异常: %d %s", code, data)
+	}
+	if code, _, data = post("/aiserver.v1.AiService/GetDefaultModel", "application/json", []byte("{}"), ""); code != 200 || !bytes.Contains(data, []byte("gpt-x")) {
+		t.Fatalf("GetDefaultModel 异常: %d %s", code, data)
+	}
+	for _, path := range []string{
+		"/aiserver.v1.AiService/GetServerConfig",
+		"/aiserver.v1.NetworkService/IsConnected",
+		"/aiserver.v1.DashboardService/GetMe",
+		"/auth/stripe_profile",
+	} {
+		if code, _, _ = post(path, "application/json", []byte("{}"), ""); code != 200 {
+			t.Fatalf("%s 应本地应答 200，实际 %d", path, code)
+		}
+	}
+
+	// BidiAppend 存提示 -> RunSSE 取会话流式回帧（含 heartbeat/文本）。
+	bidi := encodeProto([]protoField{
+		protoNested(2, []protoField{protoString(1, "req-1")}),
+		{Num: 4, Wire: 2, Bytes: encodeProto([]protoField{
+			protoNested(1, []protoField{protoString(1, "ping please")}),
+		})},
+	})
+	if code, _, _ = post("/aiserver.v1.BidiService/BidiAppend", "application/proto", bidi, ""); code != 200 {
+		t.Fatalf("BidiAppend 异常: %d", code)
+	}
+	runReq := encodeProto([]protoField{protoNested(2, []protoField{protoString(1, "req-1")})})
+	code, _, data = post("/agent.v1.AgentService/RunSSE", "application/connect+proto", runReq,
+		localAccountToken("th-testtoken", "access"))
+	if code != 200 || !bytes.Contains(data, []byte("pong")) {
+		t.Fatalf("RunSSE 应流式回上游文本: %d %q", code, data)
 	}
 }

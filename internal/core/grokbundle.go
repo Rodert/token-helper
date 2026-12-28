@@ -245,6 +245,24 @@ func vscodeChecksum(data []byte) string {
 
 // ---- 官方后端地址形态变体 ----
 
+// grokOfficialHosts 官方后端域名全集。只换 api2 会漏掉 agent/api3/
+// api4/api5 等路由，客户端仍可能直连官方或被本地拦截。域名表借鉴
+// TF49/AI-Helper 公开实现（MIT License, Copyright (c) 2025 Jason
+// Young），形态变体与替换逻辑为本项目自实现。
+var grokOfficialHosts = []string{
+	"agentn.api5.cursor.sh",
+	"agent.api5.cursor.sh",
+	"api.origin-staging.cursor.com",
+	"api.origin.cursor.com",
+	"api.cursor.com",
+	"repo42.cursor.sh",
+	"api2.cursor.sh",
+	"api3.cursor.sh",
+	"api4.cursor.sh",
+	"api5.cursor.sh",
+	"api.cursor.sh",
+}
+
 // grokOfficialVariants 官方后端地址的全部已知形态：带 scheme、
 // 转义斜杠、默认端口、正则转义 host、裸 host。只替换精确字符串
 // https://api2.cursor.sh 会漏掉其余形态，残留形态即本地拦截源。
@@ -254,23 +272,38 @@ func grokOfficialVariants(port int) []struct {
 	repl string
 } {
 	local := fmt.Sprintf("127.0.0.1:%d", port)
-	return []struct {
+	var out []struct {
 		re   *regexp.Regexp
 		repl string
-	}{
-		{regexp.MustCompile(`(?i)https:\\/\\/api2\.cursor\.sh(?::443)?`), `http:\/\/` + local},
-		{regexp.MustCompile(`(?i)http:\\/\\/api2\.cursor\.sh(?::80)?`), `http:\/\/` + local},
-		{regexp.MustCompile(`(?i)https://api2\.cursor\.sh(?::443)?`), "http://" + local},
-		{regexp.MustCompile(`(?i)http://api2\.cursor\.sh(?::80)?`), "http://" + local},
-		{regexp.MustCompile(`(?i)api2\\\.cursor\\\.sh`), `127\.0\.0\.1:` + strconv.Itoa(port)},
-		{regexp.MustCompile(`(?i)api2\.cursor\.sh(?::443|:80)?`), local},
 	}
+	add := func(pattern, repl string) {
+		out = append(out, struct {
+			re   *regexp.Regexp
+			repl string
+		}{regexp.MustCompile(pattern), repl})
+	}
+	for _, host := range grokOfficialHosts {
+		h := regexp.QuoteMeta(host)
+		he := strings.ReplaceAll(h, `\.`, `\\.`)
+		add(`(?i)https:\\/\\/`+h+`(?::443)?`, `http:\/\/`+local)
+		add(`(?i)http:\\/\\/`+h+`(?::80)?`, `http:\/\/`+local)
+		add(`(?i)https://`+h+`(?::443)?`, "http://"+local)
+		add(`(?i)http://`+h+`(?::80)?`, "http://"+local)
+		add(`(?i)`+he, `127\.0\.0\.1:`+strconv.Itoa(port))
+		// 裸 host：前置字符不能是域名字符，避免误伤更长域名尾段。
+		add(`(?i)(^|[^A-Za-z0-9.\-])`+h+`(?::443|:80)?`, "${1}"+local)
+	}
+	// agent 开头的地域节点域名（agentn.global.api5、agent*-gcpp-* 等）。
+	add(`(?i)https:\\/\\/agent[a-zA-Z0-9_.\-]*\.cursor\.sh`, `http:\/\/`+local)
+	add(`(?i)https://agent[a-zA-Z0-9_.\-]*\.cursor\.sh`, "http://"+local)
+	add(`(?i)(^|[^A-Za-z0-9.\-])agent[a-zA-Z0-9_.\-]*\.cursor\.sh`, "${1}"+local)
+	return out
 }
 
 // grokOfficialResidual 替换后仍算官方残留的形态（含 %2e、\u002e
 // 等无法安全替换的编码形态）：出现即报错，不报成功。
 var grokOfficialResidual = regexp.MustCompile(
-	`(?i)api2(?:\.|\\\.|%2e|\\u002e)cursor(?:\.|\\\.|%2e|\\u002e)sh`)
+	`(?i)(?:^|[^A-Za-z0-9\-])(?:api[0-9]?|agent[a-z0-9_.\-]*|repo42)(?:\.|\\\.|%2e|\\u002e)(?:cursor(?:\.|\\\.|%2e|\\u002e)(?:sh|com)|origin(?:-staging)?(?:\.|\\\.|%2e|\\u002e)cursor(?:\.|\\\.|%2e|\\u002e)com)`)
 
 // patchGrokBackendAddress 把全部官方地址形态替换为本地桥，返回
 // 替换后内容与替换处数。
@@ -284,8 +317,15 @@ func patchGrokBackendAddress(data []byte, port int) ([]byte, int) {
 	return out, n
 }
 
+var grokLivePreviewLocal = regexp.MustCompile(
+	`livePreviewUrl:["']http://127\.0\.0\.1:[0-9]+[^"']*["']`)
+
+// grokHasLocalBackend 是否含本地桥地址。glass 内置 livePreviewUrl
+// 示例本身就是 loopback，不算已接管后端（借鉴 AI-Helper 的
+// bridge_target 判定，MIT，见 grokOfficialHosts 署名）。
 func grokHasLocalBackend(data []byte, port int) bool {
-	return bytes.Contains(data, []byte(fmt.Sprintf("127.0.0.1:%d", port)))
+	stripped := grokLivePreviewLocal.ReplaceAll(data, nil)
+	return bytes.Contains(stripped, []byte(fmt.Sprintf("127.0.0.1:%d", port)))
 }
 
 type grokBundleFile struct {
@@ -377,6 +417,14 @@ func (e *Engine) patchGrokBundle(port int) error {
 			return fmt.Errorf("读取 Grok Build 客户端文件 %s 失败，未改动任何文件（双 workbench 必须都可修补）: %w", rel, err)
 		}
 		patched, n := patchGrokBackendAddress(data, port)
+		// 3.34+ workbench 私有推理开关门控（并入 bundle 备份/校验和）。
+		if grokGateRequired(version) && !grokWorkbenchGatePatch.marker.Match(patched) {
+			if !grokWorkbenchGatePatch.pattern.Match(patched) {
+				return fmt.Errorf("Grok Build 客户端文件 %s 私有推理开关形态未识别（版本 %s 可能不兼容），未改动任何文件", rel, version)
+			}
+			patched = grokWorkbenchGatePatch.pattern.ReplaceAll(patched, []byte(grokWorkbenchGatePatch.repl))
+			n++
+		}
 		if grokOfficialResidual.Match(patched) {
 			return fmt.Errorf("Grok Build 客户端文件 %s 含无法安全替换的官方后端地址形态，未改动任何文件；请恢复原样或重装客户端后重试", rel)
 		}
@@ -996,6 +1044,9 @@ func (e *Engine) GrokDesktopStatus() GrokDesktopStatus {
 	} else if found {
 		st.Issues = append(st.Issues, "未找到客户端安装目录（resources/app）")
 	}
+	if inst.HasApp {
+		st.Issues = append(st.Issues, grokGateIssues(inst.AppDir, st.Version)...)
+	}
 	// state 后端 + settings。
 	if inst.HasDB {
 		if db, err := openGrokStateDB(inst.DBPath); err == nil {
@@ -1010,6 +1061,17 @@ func (e *Engine) GrokDesktopStatus() GrokDesktopStatus {
 			attempted = true
 		} else {
 			st.Issues = append(st.Issues, "state 后端地址未指向本地桥")
+		}
+		if text, ok := readGrokStateText(inst.DBPath, grokApplicationUserKey); ok {
+			if present, patched := grokApplicationUserRoutesState(text, local); present && !patched {
+				st.Issues = append(st.Issues, "state cursorCreds 路由未全部指向本地桥")
+			} else if present {
+				attempted = true
+			}
+		}
+		if text, ok := readGrokStateText(inst.DBPath, grokServerConfigKey); ok &&
+			grokOfficialResidual.Match([]byte(text)) {
+			st.Issues = append(st.Issues, "state serverConfig 仍含官方后端地址")
 		}
 		settingsRaw, err := os.ReadFile(grokUserSettingsPath(inst.DBPath))
 		sm, perr := parseJSONCMap(settingsRaw)

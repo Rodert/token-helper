@@ -54,14 +54,16 @@ type BridgeStatus struct {
 
 // Bridge 是本地代理服务。
 type Bridge struct {
-	mu      sync.Mutex
-	cfg     BridgeConfig
-	server  *http.Server
-	ln      net.Listener
-	client  *http.Client // 可注入 mock transport
-	logPath string
-	log     *bridgeLogger
-	lastReq int64 // unix nano，桥最近一次收到客户端请求
+	mu       sync.Mutex
+	cfg      BridgeConfig
+	server   *http.Server
+	ln       net.Listener
+	client   *http.Client // 可注入 mock transport
+	logPath  string
+	log      *bridgeLogger
+	lastReq  int64 // unix nano，桥最近一次收到客户端请求
+	sessMu   sync.Mutex
+	sessions map[string]*bridgeSession // BidiAppend 会话（RunSSE 取用）
 }
 
 func newBridge() *Bridge {

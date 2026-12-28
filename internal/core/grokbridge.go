@@ -359,13 +359,29 @@ func writeConnectStream(w http.ResponseWriter, msgs ...[]byte) {
 func (b *Bridge) handleConnect(w http.ResponseWriter, r *http.Request, cfg BridgeConfig) bool {
 	path := r.URL.Path
 	switch {
+	case strings.HasSuffix(path, "/RunSSE"):
+		b.handleRunSSE(w, r, cfg)
+	case strings.HasSuffix(path, "/BidiAppend"):
+		b.handleBidiAppend(w, r, cfg)
 	case strings.HasSuffix(path, "/GetMe"):
 		b.handleGetMe(w, r, cfg)
 	case strings.HasSuffix(path, "/AvailableModels"):
-		b.handleAvailableModels(w, r, cfg)
+		b.handleModelsEndpoint(w, r, cfg, false)
+	case strings.HasSuffix(path, "/GetUsableModels"):
+		b.handleModelsEndpoint(w, r, cfg, true)
+	case strings.HasSuffix(path, "/GetDefaultModelForCli"),
+		strings.HasSuffix(path, "/GetDefaultModel"),
+		strings.HasSuffix(path, "/GetDefaultModelNudgeData"):
+		b.handleDefaultModel(w, r, cfg)
 	case strings.HasSuffix(path, "/Run"):
 		b.handleAgentRun(w, r, cfg)
 	default:
+		if jsonVal, ok := grokUnaryJSON(path); ok {
+			_, _ = io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			b.logger().log("unary", map[string]any{"path": path}, cfg.APIKey, cfg.Token)
+			writeConnectUnary(w, r, jsonVal, nil)
+			return true
+		}
 		// 形似 Connect-RPC 的未知端点：脱敏记录 + 空流应答，不硬失败，
 		// 日志供真机迭代补齐端点面。非 RPC 路径交回上层 404。
 		if !strings.Contains(path, ".v1.") && !strings.Contains(path, "Service/") {
@@ -407,7 +423,7 @@ func (b *Bridge) handleGetMe(w http.ResponseWriter, r *http.Request, cfg BridgeC
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"userId": "local-user", "email": "local@example.invalid",
-			"name": "Local (token-helper)", "membershipType": "pro",
+			"name": "Local (token-helper)", "membershipType": "ultra",
 			"isTeamMember": false,
 		})
 		return
@@ -416,36 +432,9 @@ func (b *Bridge) handleGetMe(w http.ResponseWriter, r *http.Request, cfg BridgeC
 		protoString(1, "local-user"),            // user id（猜测）
 		protoString(2, "local@example.invalid"), // email（猜测）
 		protoString(3, "Local (token-helper)"),  // name（猜测）
-		protoString(4, "pro"),                   // membership type（猜测）
+		protoString(4, "ultra"),                 // membership type（猜测）
 	})
 	writeConnectStream(w, msg)
-}
-
-// handleAvailableModels 把用户模型注入客户端模型选择器。
-func (b *Bridge) handleAvailableModels(w http.ResponseWriter, r *http.Request, cfg BridgeConfig) {
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	models := cfg.bridgeModels()
-	b.logger().log("available-models", map[string]any{
-		"path": r.URL.Path, "proto": r.Proto, "bodyBytes": len(body),
-		"models": models, "headers": redactBridgeHeaders(r.Header),
-	}, cfg.APIKey, cfg.Token)
-	if isConnectJSON(r) {
-		list := make([]map[string]any, 0, len(models))
-		for _, m := range models {
-			list = append(list, map[string]any{"name": m, "displayName": m})
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"models": list})
-		return
-	}
-	fields := make([]protoField, 0, len(models))
-	for _, m := range models {
-		fields = append(fields, protoNested(1, []protoField{
-			protoString(1, m), // model name（猜测）
-			protoString(2, m), // display name（猜测）
-		}))
-	}
-	writeConnectStream(w, encodeProto(fields))
 }
 
 // ---- Agent Run 双向流翻译 ----
@@ -597,16 +586,24 @@ func (b *Bridge) streamUpstreamChat(ctx context.Context, cfg BridgeConfig, model
 	return yield(upstreamChunk{Done: true})
 }
 
-// runChunkFrame 把上游块编码为客户端帧（字段号猜测，真机迭代）。
+// runChunkFrame 把上游块编码为 AgentServerMessage 帧：
+// interactionUpdate:1 > textDelta:1{text:1} / thinkingDelta:4{text:1}
+// （字段号为公开实现事实，见 grokendpoints.go 署名）。
 func runChunkFrame(c upstreamChunk) []byte {
 	switch {
 	case c.Text != "":
-		return encodeProto([]protoField{protoNested(1, []protoField{protoString(1, c.Text)})})
+		return encodeProto([]protoField{protoNested(1, []protoField{
+			protoNested(1, []protoField{protoString(1, c.Text)}),
+		})})
 	case c.Reasoning != "":
-		return encodeProto([]protoField{protoNested(3, []protoField{protoString(1, c.Reasoning)})})
+		return encodeProto([]protoField{protoNested(1, []protoField{
+			protoNested(4, []protoField{protoString(1, c.Reasoning)}),
+		})})
 	case c.ToolName != "" || c.ToolArgs != "":
-		return encodeProto([]protoField{protoNested(2, []protoField{
-			protoString(1, c.ToolID), protoString(2, c.ToolName), protoString(3, c.ToolArgs),
+		return encodeProto([]protoField{protoNested(1, []protoField{
+			protoNested(2, []protoField{
+				protoString(1, c.ToolID), protoString(2, c.ToolName), protoString(3, c.ToolArgs),
+			}),
 		})})
 	}
 	return nil

@@ -44,6 +44,7 @@ var grokPatchKeys = []string{
 	"cursorAuth/stripeMembershipAuthId",
 	"cursorAuth/stripeSubscriptionStatus",
 	"cursorAuth/cachedEmail",
+	"cursorAuth/cachedSignUpType",
 }
 
 // grokPatchValues 指向本地桥的修补值。本地令牌不含真实 Key；
@@ -53,14 +54,146 @@ func grokPatchValues(instanceToken string, port int) map[string]string {
 		port = DefaultBridgePort
 	}
 	return map[string]string{
-		"cursorAuth/storedServerBackendUrl":   fmt.Sprintf("http://127.0.0.1:%d", port),
-		"cursorAuth/accessToken":              localAccountToken(instanceToken, "access"),
-		"cursorAuth/refreshToken":             localAccountToken(instanceToken, "refresh"),
-		"cursorAuth/stripeMembershipType":     "pro",
+		"cursorAuth/storedServerBackendUrl": fmt.Sprintf("http://127.0.0.1:%d", port),
+		"cursorAuth/accessToken":            localAccountToken(instanceToken, "access"),
+		"cursorAuth/refreshToken":           localAccountToken(instanceToken, "refresh"),
+		// ultra + Google 签入类型借鉴 Cursor-Byok-Community 本地账号
+		// 注入（MIT License, Copyright (c) 2026 leookun）。
+		"cursorAuth/stripeMembershipType":     "ultra",
 		"cursorAuth/stripeMembershipAuthId":   "local-token-helper",
 		"cursorAuth/stripeSubscriptionStatus": "active",
 		"cursorAuth/cachedEmail":              "local@example.invalid",
+		"cursorAuth/cachedSignUpType":         "Google",
 	}
+}
+
+// ---- state 路由键（cursorCreds + serverConfig）----
+//
+// 只改 cursorAuth/storedServerBackendUrl 不够：客户端实际路由读
+// applicationUser 里的 cursorCreds 各 backendUrl 字段与
+// cursorai/serverConfig 缓存。路由字段表借鉴 TF49/AI-Helper
+// patcher 的 CURSOR_ROUTES（MIT License, Copyright (c) 2025
+// Jason Young），变换/快照/还原逻辑为本项目自实现。
+const (
+	grokApplicationUserKey = "src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser"
+	grokServerConfigKey    = "cursorai/serverConfig"
+)
+
+var grokCursorRoutes = []struct{ field, def string }{
+	{"backendUrl", "https://api2.cursor.sh"},
+	{"originBackendUrl", "https://api.origin.cursor.com"},
+	{"repoBackendUrl", "https://repo42.cursor.sh"},
+	{"telemBackendUrl", "https://api3.cursor.sh"},
+	{"cmdkBackendUrl", "https://api3.cursor.sh"},
+	{"geoCppBackendUrl", "https://api4.cursor.sh"},
+	{"cppConfigBackendUrl", "https://api4.cursor.sh"},
+	{"bcProxyUrl", "https://api2.cursor.sh"},
+	{"cppBackendUrl", ""},
+	{"agentBackendUrlPrivacy", "https://agent.api5.cursor.sh"},
+	{"agentBackendUrlNonPrivacy", "https://agentn.api5.cursor.sh"},
+}
+
+func grokRouteValue(field, url string) any {
+	if strings.HasPrefix(field, "agentBackend") {
+		return map[string]any{"default": url}
+	}
+	return url
+}
+
+func grokRouteURL(v any) string {
+	if m, ok := v.(map[string]any); ok {
+		s, _ := m["default"].(string)
+		return s
+	}
+	s, _ := v.(string)
+	return s
+}
+
+// patchGrokApplicationUserRoutes 把 cursorCreds 全部路由指向本地桥。
+// 返回 (新文本, 是否有 cursorCreds, error)；无 cursorCreds 时不改。
+func patchGrokApplicationUserRoutes(text, local string) (string, bool, error) {
+	var user map[string]any
+	if err := json.Unmarshal([]byte(text), &user); err != nil {
+		return "", false, fmt.Errorf("Grok Build applicationUser 状态解析失败，未改动: %w", err)
+	}
+	creds, ok := user["cursorCreds"].(map[string]any)
+	if !ok {
+		return "", false, nil
+	}
+	for _, r := range grokCursorRoutes {
+		creds[r.field] = grokRouteValue(r.field, local)
+	}
+	out, err := json.Marshal(user)
+	if err != nil {
+		return "", false, err
+	}
+	return string(out), true, nil
+}
+
+// grokApplicationUserRoutesState 路由状态：present=有 cursorCreds，
+// patched=全部字段指向本地桥。
+func grokApplicationUserRoutesState(text, local string) (present, patched bool) {
+	var user map[string]any
+	if json.Unmarshal([]byte(text), &user) != nil {
+		return false, false
+	}
+	creds, ok := user["cursorCreds"].(map[string]any)
+	if !ok {
+		return false, false
+	}
+	for _, r := range grokCursorRoutes {
+		if grokRouteURL(creds[r.field]) != local {
+			return true, false
+		}
+	}
+	return true, true
+}
+
+// revertGrokApplicationUserRoutes 无快照兜底：指向本地的路由字段
+// 还原为官方默认（cppBackendUrl 无默认则删除）。
+func revertGrokApplicationUserRoutes(text, local string) (string, bool) {
+	var user map[string]any
+	if json.Unmarshal([]byte(text), &user) != nil {
+		return "", false
+	}
+	creds, ok := user["cursorCreds"].(map[string]any)
+	if !ok {
+		return "", false
+	}
+	changed := false
+	for _, r := range grokCursorRoutes {
+		if grokRouteURL(creds[r.field]) != local {
+			continue
+		}
+		if r.def == "" {
+			delete(creds, r.field)
+		} else {
+			creds[r.field] = grokRouteValue(r.field, r.def)
+		}
+		changed = true
+	}
+	if !changed {
+		return "", false
+	}
+	out, err := json.Marshal(user)
+	if err != nil {
+		return "", false
+	}
+	return string(out), true
+}
+
+// readGrokStateText 读单个 state 键文本（不存在返回 ok=false）。
+func readGrokStateText(dbPath, key string) (string, bool) {
+	db, err := openGrokStateDB(dbPath)
+	if err != nil {
+		return "", false
+	}
+	defer db.Close()
+	var v []byte
+	if err := db.QueryRow(`SELECT value FROM ItemTable WHERE key=?`, key).Scan(&v); err != nil {
+		return "", false
+	}
+	return string(v), true
 }
 
 // grokStateDBCandidates 状态库候选路径（与安装目录同一顺序：
@@ -304,22 +437,53 @@ func (e *Engine) patchGrokDesktopStopped(dbPath, instanceToken string, port int,
 	if err := e.patchGrokBundle(port); err != nil {
 		return err
 	}
+	if err := e.patchGrokGates(); err != nil {
+		_ = e.restoreGrokBundle()
+		return err
+	}
 	values := map[string]grokStateValue{}
 	for k, v := range grokPatchValues(instanceToken, port) {
 		values[k] = grokStateValue{Present: true, Value: []byte(v), Type: "text"}
 	}
+	// 路由键：applicationUser cursorCreds 全字段 + serverConfig 域名。
+	local := grokLocalBackend(port)
+	if text, ok := readGrokStateText(dbPath, grokApplicationUserKey); ok {
+		updated, present, err := patchGrokApplicationUserRoutes(text, local)
+		if err != nil {
+			_ = e.restoreGrokGates()
+			_ = e.restoreGrokBundle()
+			return err
+		}
+		if present {
+			values[grokApplicationUserKey] = grokStateValue{Present: true, Value: []byte(updated), Type: "text"}
+		}
+	}
+	if text, ok := readGrokStateText(dbPath, grokServerConfigKey); ok {
+		patched, _ := patchGrokBackendAddress([]byte(text), port)
+		if grokOfficialResidual.Match(patched) {
+			_ = e.restoreGrokGates()
+			_ = e.restoreGrokBundle()
+			return fmt.Errorf("Grok Build serverConfig 含无法安全替换的官方后端地址形态，未改动")
+		}
+		if string(patched) != text || grokHasLocalBackend(patched, port) {
+			values[grokServerConfigKey] = grokStateValue{Present: true, Value: patched, Type: "text"}
+		}
+	}
 	if err := e.applyGrokState(dbPath, values, true); err != nil {
+		_ = e.restoreGrokGates()
 		_ = e.restoreGrokBundle()
 		return err
 	}
 	if err := e.writeGrokPrivateInference(port, model); err != nil {
 		_ = e.restoreGrokStateOnly(dbPath)
+		_ = e.restoreGrokGates()
 		_ = e.restoreGrokBundle()
 		return err
 	}
 	if err := e.patchGrokUserSettings(dbPath); err != nil {
 		_ = os.Remove(e.grokPrivateInferencePath())
 		_ = e.restoreGrokStateOnly(dbPath)
+		_ = e.restoreGrokGates()
 		_ = e.restoreGrokBundle()
 		return err
 	}
@@ -328,6 +492,7 @@ func (e *Engine) patchGrokDesktopStopped(dbPath, instanceToken string, port int,
 		_ = e.restoreGrokUserSettings()
 		_ = os.Remove(e.grokPrivateInferencePath())
 		_ = e.restoreGrokStateOnly(dbPath)
+		_ = e.restoreGrokGates()
 		_ = e.restoreGrokBundle()
 		return fmt.Errorf("Grok Build 桌面修补未完全生效，已回滚：%s", strings.Join(st.Issues, "；"))
 	}
@@ -341,6 +506,7 @@ func (e *Engine) RestoreGrokDesktop() error {
 	dbPath, err := e.grokStateDBPath()
 	if err != nil {
 		// 状态库不存在也尝试还原 bundle/settings。
+		_ = e.restoreGrokGates()
 		_ = e.restoreGrokBundle()
 		_ = e.restoreGrokUserSettings()
 		_ = os.Remove(e.grokPrivateInferencePath())
@@ -353,6 +519,9 @@ func (e *Engine) RestoreGrokDesktop() error {
 
 func (e *Engine) restoreGrokDesktopStopped(dbPath string) error {
 	if err := e.restoreGrokStateOnly(dbPath); err != nil {
+		return err
+	}
+	if err := e.restoreGrokGates(); err != nil {
 		return err
 	}
 	if err := e.restoreGrokBundle(); err != nil {
@@ -435,6 +604,25 @@ func (e *Engine) applyGrokState(dbPath string, values map[string]grokStateValue,
 	snapPath := e.grokSnapshotPath()
 	snapCreated := false
 	if snapshotFirst {
+		// 已有快照但本次新增目标键（如路由键后出现）：把新键原值
+		// 并入快照，保证恢复原样能逐字还原全部键。
+		if raw, err := os.ReadFile(snapPath); err == nil {
+			var snap grokStateSnapshot
+			if json.Unmarshal(raw, &snap) == nil {
+				merged := false
+				for k, v := range current {
+					if _, ok := snap.Values[k]; !ok {
+						snap.Values[k] = v
+						merged = true
+					}
+				}
+				if merged {
+					if data, err := json.MarshalIndent(snap, "", "  "); err == nil {
+						_ = writeFileAtomic(snapPath, append(data, '\n'), 0o600)
+					}
+				}
+			}
+		}
 		if _, err := os.Stat(snapPath); os.IsNotExist(err) {
 			snap := grokStateSnapshot{DBPath: dbPath, CreatedAt: time.Now(), Values: current}
 			data, err := json.MarshalIndent(snap, "", "  ")
@@ -502,7 +690,12 @@ func (e *Engine) removeGrokInjection(dbPath string) error {
 		return err
 	}
 	backend := string(current["cursorAuth/storedServerBackendUrl"].Value)
-	if !strings.HasPrefix(backend, "http://127.0.0.1:") {
+	local := grokLocalBackend(DefaultBridgePort)
+	routeText, _ := readGrokStateText(dbPath, grokApplicationUserKey)
+	_, routesPatched := grokApplicationUserRoutesState(routeText, local)
+	serverText, _ := readGrokStateText(dbPath, grokServerConfigKey)
+	if !strings.HasPrefix(backend, "http://127.0.0.1:") && !routesPatched &&
+		!grokHasLocalBackend([]byte(serverText), DefaultBridgePort) {
 		return nil // 未被修补过，不动
 	}
 	values := map[string]grokStateValue{
@@ -513,6 +706,14 @@ func (e *Engine) removeGrokInjection(dbPath string) error {
 		"cursorAuth/stripeMembershipAuthId":   {Present: false},
 		"cursorAuth/stripeSubscriptionStatus": {Present: false},
 		"cursorAuth/cachedEmail":              {Present: false},
+		"cursorAuth/cachedSignUpType":         {Present: false},
+	}
+	if reverted, changed := revertGrokApplicationUserRoutes(routeText, local); changed {
+		values[grokApplicationUserKey] = grokStateValue{Present: true, Value: []byte(reverted), Type: "text"}
+	}
+	if grokHasLocalBackend([]byte(serverText), DefaultBridgePort) {
+		values[grokServerConfigKey] = grokStateValue{Present: true,
+			Value: reverseGrokBackendAddress([]byte(serverText)), Type: "text"}
 	}
 	if err := writeGrokKeys(tx, values); err != nil {
 		return err

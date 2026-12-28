@@ -40,6 +40,8 @@ func makeGrokFixture(t *testing.T, e *Engine) (dbPath, appDir string) {
 	// 写入变成 blob 是真机 storage 损坏根因，单测必须覆盖类型）。
 	seed := map[string]any{
 		"cursorAuth/storedServerBackendUrl": "https://api2.cursor.sh",
+		grokApplicationUserKey:              `{"cursorCreds":{"backendUrl":"https://api2.cursor.sh","telemBackendUrl":"https://api3.cursor.sh","agentBackendUrlPrivacy":{"default":"https://agent.api5.cursor.sh"}},"other":1}`,
+		grokServerConfigKey:                 `{"backend":"https://api2.cursor.sh","telem":"https://api3.cursor.sh"}`,
 		"cursorAuth/accessToken":            "REAL-LOGIN-TOKEN",
 		"cursorAuth/stripeMembershipType":   "free",
 		"composer.composerData":             `{"allComposers":[]}`,
@@ -59,8 +61,8 @@ func makeGrokFixture(t *testing.T, e *Engine) (dbPath, appDir string) {
 	if err := os.MkdirAll(workbench, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	desktopJS := `var backend="https://api2.cursor.sh";var other="https://api2.cursor.sh/aiserver.v1";`
-	glassJS := `fetch("https://api2.cursor.sh")`
+	desktopJS := `var backend="https://api2.cursor.sh";var other="https://api3.cursor.sh";var agent="https://agentn.api5.cursor.sh";class A{readStored(){return x.localMode?!0:y}}`
+	glassJS := `fetch("https://api2.cursor.sh");class B{readStored(){return x.localMode?!0:y}}`
 	writeFile(t, filepath.Join(workbench, "workbench.desktop.main.js"), desktopJS)
 	writeFile(t, filepath.Join(workbench, "workbench.glass.main.js"), glassJS)
 	product := map[string]any{
@@ -72,6 +74,18 @@ func makeGrokFixture(t *testing.T, e *Engine) (dbPath, appDir string) {
 	}
 	data, _ := json.MarshalIndent(product, "", "  ")
 	writeFile(t, filepath.Join(appDir, "product.json"), string(data)+"\n")
+
+	// 3.34+ 门控文件（engine/daemon）官方形态。
+	enginePath := filepath.Join(appDir, filepath.FromSlash(grokEngineRel))
+	if err := os.MkdirAll(filepath.Dir(enginePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, enginePath, `function f(a){return a===void 0?"none":a.privateInference?"forced":a.privateInferenceSwitch===!0?"can-switch":"none"}function g(){};t=new Set,v="unknown",s=!0,;a=()=>e===null?"disabled":x;function h(o){let{membership:m,arms:r}=o;return m===null?{kind:"full"}:m.type==="express"?{kind:"restricted"}:m.type!=="free"||m.teamMember!==!1?{kind:"full"}:{kind:"locked",model:r.serverLock??k(r.known?r.lockedModelVariant:null)}}`)
+	daemonPath := filepath.Join(appDir, filepath.FromSlash(grokDaemonRel))
+	if err := os.MkdirAll(filepath.Dir(daemonPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, daemonPath, `let routing={readTeamEnablement:async()=>team,enrollmentUndecided:false};class D{async admitRun(identity2,request4,signal,{headers}={}){return signal?.throwIfAborted(),await this.call(identity2,void 0,options=>this.client.admitRun(request4,headers===void 0?options:{...options,headers}),{abortInFlight:false, fenceAfterResponse:false})}}`)
 
 	e.GrokStateDBPath = dbPath
 	e.GrokAppDir = appDir
@@ -134,7 +148,7 @@ func TestGrokPatchAndRestoreVerbatim(t *testing.T) {
 			t.Fatalf("修补键 %s 存储类型应为 text，实际 %s（blob 会让客户端 storage 初始化失败）", k, typ)
 		}
 	}
-	if v, _ := readStateKey(t, dbPath, "cursorAuth/stripeMembershipType"); string(v) != "pro" {
+	if v, _ := readStateKey(t, dbPath, "cursorAuth/stripeMembershipType"); string(v) != "ultra" {
 		t.Fatalf("会员键: %s", v)
 	}
 	if v, ok := readStateKey(t, dbPath, "composer.composerData"); !ok || string(v) != `{"allComposers":[]}` {
@@ -182,7 +196,7 @@ func TestGrokPatchAndRestoreVerbatim(t *testing.T) {
 	if v, _ := readStateKey(t, dbPath, "cursorAuth/stripeMembershipType"); string(v) != "free" {
 		t.Fatalf("会员键未还原: %s", v)
 	}
-	for _, k := range []string{"cursorAuth/refreshToken", "cursorAuth/stripeMembershipAuthId", "cursorAuth/cachedEmail", "cursorAuth/stripeSubscriptionStatus"} {
+	for _, k := range []string{"cursorAuth/refreshToken", "cursorAuth/stripeMembershipAuthId", "cursorAuth/cachedEmail", "cursorAuth/stripeSubscriptionStatus", "cursorAuth/cachedSignUpType"} {
 		if _, ok := readStateKey(t, dbPath, k); ok {
 			t.Fatalf("原本缺失的键 %s 还原后应删除", k)
 		}

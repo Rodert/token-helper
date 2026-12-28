@@ -39,6 +39,7 @@
 | 2026-12-27 | 对外英文 | commit message、README、Release 说明等对外文案用英文；内部文档 develop.md/visions.md/AGENTS.md 中文保留。历史中文 commit 不改写，本轮逐文件英文 commit 强更新一版 |
 
 ## 变更记录
+- 2026-12-28 本条提交：克隆参考项目（AI-Helper/Cursor-Byok-Community/AnyCursor/cursor-byok，均 MIT）本地逐文件对照补齐 Grok 桥缺口——bundle 域名全集、state cursorCreds 路由+serverConfig、ultra 账号、桥端点面（GetUsableModels/DefaultModel/ServerConfig/unary/BidiAppend+RunSSE）、3.34+ 私有推理门控修补（engine/daemon/workbench）；借鉴处保留版权声明，AnyCursor engine 目录注入未采用。
 - 2026-12-28 本条提交：Grok Build 桥拦截修复——严格状态判定（双 workbench 含本地无官方残留+product.json 校验和一致+state 同指本地+settings/TOML 生效才报已修补，界面逐项列未生效）、bundle 双文件必处理+地址形态变体扫描+残留报错回滚+校验和强制同步+写后复读、settings JSONC 支持/损坏报错、TOML 失败报错回滚、自动重开带 env、新旧名统一安装对象、桥日志启动即创建、客户端更新后自愈；假阳性回归单测覆盖。借鉴 HuZhenhan/Cursor-Byok-Community、EngramLabs-si/AnyCursor（均 MIT）机制自实现。
 - 2026-12-28 本条提交：默认模型优先级链（用户定版）——每工具默认最高优先，列表没有按链序回退其余默认模型（Claude 无 Sonnet 5.5 选 GPT 6.2 Sol），全没有才回退首个并提示；后端 ResolveModelInList 与前端拉模型选择同序实现、单测覆盖链序/手动保留/模糊变体。
 - 2026-12-28 本条提交：选分组自动建 Key + 接入点固定（用户定版）——授权登录后每卡选平台分组自动创建/复用该工具专属令牌 Key（名 token-helper-<工具>、换组切换不重复创建、分组/令牌 ID 持久化），不用用户填 Key；手动配置统一移设置页「配置中心」（第三方接入地址/通用 Key/默认模型测试/每工具专属 Key）；接入点固定 https://ai.silicogrove.com、接入页不展示节点选择（旧 chongplus 节点存值失效、远程 nodes 下发默认关）；未登录粘贴 Key 保留。
