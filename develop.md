@@ -178,5 +178,5 @@ Go 版本取自 `go.mod`（`go-version-file`，开模块/构建缓存），Node 
 - 改动前先同步远端，推送前复查远端 HEAD；禁止强推，禁止基于过期基线推送。
 - 一个阶段一批次推送，不逐文件推。commit message 与对外文案（README/Release/产物说明）用英文；内部文档（develop.md/visions.md/AGENTS.md）中文。
 - 讨论确认的决策同批次写进 `AGENTS.md` 与 `visions.md` 台账；被推翻的旧说法删除，不留矛盾。
-- 参考项目（TF49/AI-Helper、farion1231/cc-switch）为 MIT 许可证：可参考其配置格式与行为，禁止复制其代码——本项目是 PolyForm Noncommercial，许可不可混用。
+- 本项目采用 MIT License（2026-12-28 放开）。参考项目（TF49/AI-Helper、farion1231/cc-switch）同为 MIT，许可兼容；借鉴机制时保留必要的版权/许可声明。
 - README 是对外产品页（英文），技术细节放本文件（中文）。行为变更时两处同步。

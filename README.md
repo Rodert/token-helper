@@ -5,7 +5,7 @@
 **Connect your API key to your AI coding tools in one click — no config files to edit by hand.**
 
 [![Release](https://img.shields.io/github/v/release/Rodert/token-helper?include_prereleases&label=release)](https://github.com/Rodert/token-helper/releases)
-[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#download)
 
 You got an API key. Now Claude Code wants one config file, Codex wants another, Grok Build (formerly Cursor) locks bring-your-own-key on free plans, and every tutorial assumes you already know where these files live. One wrong field and nothing works — and nothing tells you why.
@@ -113,10 +113,6 @@ Bug reports and ideas are welcome via [Issues](https://github.com/Rodert/token-h
 
 ## License
 
-This project is licensed under the PolyForm Noncommercial License 1.0.0.
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
 
-Personal and non-commercial use is permitted under the terms of the license. Commercial use requires separate written authorization from the copyright holder.
-
-本项目采用 PolyForm Noncommercial License 1.0.0 许可证。
-
-允许个人及符合许可证规定的非商业用途。任何商业用途均须获得著作权人的单独书面授权。
+本项目采用 MIT 许可证，详见 [LICENSE](LICENSE)。

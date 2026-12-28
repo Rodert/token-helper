@@ -20,7 +20,7 @@
 | 2026-12-27 | 本条提交 | 界面二次简化（导航开始/工具/账号/设置、撤 Grok Build 独立专区回归工具卡、去概览重复、状态条精简）+ 产品原则「差异内部消化，用户无感知」入 AGENTS；Grok Build（原 Cursor）一键配置内部写终端版 ~/.grok/config.toml（合并保留原段、备份恢复、单测）+ 备桌面三件套，套餐锁提示收进卡片面板 |
 | 2026-12-27 | `1583e05` | 界面改版（侧边栏+状态条+卡片网格、深浅色、最大化/全屏）；Cursor 更名 Grok Build（原 Cursor）双名、直连公网节点（本地桥默认开启见后续决策） |
 | 2026-12-27 | 本条提交 | 界面二次简化（导航精简为开始/工具/账号/设置、去掉概览重复区、状态条只留关键信息）+ 产品原则「工具差异内部消化，用户无感知」写入 AGENTS：Grok Build（原 Cursor）撤独立专区回归工具卡，一键配置内部写终端版 ~/.grok/config.toml 保证可用（不受桌面套餐锁）+ 备桌面三件套，套餐锁等细节收进卡片面板小字；README/调试指南/develop 同步 |
-| 2026-12-26 | 许可证 PolyForm Noncommercial 1.0.0 | README 双语 License 段 + LICENSE 全文；商用需单独书面授权 |
+| 2026-12-28 | 许可证放开为 MIT（推翻 PolyForm Noncommercial） | 用户定版「开源兼容性直接改到最开放，后面要给大家用」；LICENSE 全文、README 徽标与 License 段、AGENTS/develop 同步，非商业/商用须授权说法全部删除 |
 | 2026-12-26 | 默认自有 API + 预留第三方 | 预置 `ai.chongplus.plus`（高速节点）、`api.chongplus.plus`（主节点）；可填任意第三方 Base URL + Key，界面提示 Key 发往域名 |
 | 2026-12-26 | 节点远程下发启用 | 默认从本仓库 `nodes.json` 拉取（raw.githubusercontent），改仓库文件即更新节点；可覆盖/关闭，失败回退内置 |
 | 2026-12-27 | 每工具默认模型定版 | Claude Code/桌面端 claude-sonnet-5-5、ChatGPT/Codex gpt-6.2-sol、Gemini CLI gemini-4-neon、DeepSeek Harness deepseek-flash（V4.1 Flash 别名）、其余 gpt-6.2-sol；卡片可改并持久化，拉列表默认选中、不存在回退首个并提示；每批次交付 dev 临时开发包供本地测试 |
@@ -103,6 +103,7 @@
 
 | 日期 | 内容 | 结果 |
 |---|---|---|
+| 2026-12-28 | 本条提交 | 许可证 PolyForm Noncommercial 1.0.0 → MIT 全面放开（LICENSE/README/AGENTS/develop/visions 同步） |
 | 2026-12-27 | 本条提交 | 侧边栏分页：接入/工具/技能广场/设置/使用日志各自独立页面，点哪个右边只显示哪个，不再整页长滚动拼接（账号左下入口独立页）；五页截图验证 |
 | 2026-12-26 | `go test ./...`（配置合并/备份恢复/各工具格式/mock 模型与测试接口/节点回退/权限） | 见推送报告 |
 | 2026-12-26 | `go vet ./...`、前端 tsc + vite build | 见推送报告 |
